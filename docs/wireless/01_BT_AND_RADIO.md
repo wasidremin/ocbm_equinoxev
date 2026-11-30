@@ -50,6 +50,25 @@ driver load, then the reclaim+reset under a loaded Wi-Fi driver, the step this k
 in. Not the idle driver: loaded with no access point for 3 minutes, nothing. Hence the order and the one
 try above, and the flash log, so a recurrence shows its step.
 
+**No attach without firmware (2026-11-30, ported from enigy/ocbm 2.7.1; owner: "port his loader fix").**
+On the NXP branch the firmware loader (`fw_loader_linux /dev/ttymxc2`) pushes the Bluetooth firmware over
+the UART before the attach. It ran with no time limit and its result ignored; on enigy's bench (22 Nov
+2026) a cold boot's loader exited 255 about 4 s in, the attach went on against a chip with no firmware,
+and the adapter went silent until its power was cut. The car's adapter is this branch
+(`RADIO_CHIP=nxp_iw416`, 112 `firmware preload` lines in its uploaded logs); no failed bring-up is in
+them (checked 2026-11-29). `radio_hal.sh` now: runs the loader under a bound (`RADIO_BTFW_WAIT`, 10 s,
+then TERM and KILL 2 s later, from a token-guarded watcher); reads its verdict ("Download Complete"
+without "Download Error" is a push whatever the exit code); runs it once more after a failure; and after
+two failures with no good push this boot attaches nothing and resets nothing (`detail=no-firmware`), so
+the app's next connect starts Bluetooth afresh. A good push leaves `/tmp/.radio_btfw_pushed`: a later
+failure the same boot (enigy measured the loader before a chip already running its firmware: 255 after
+about 4.05 s) lets the attach go on. Each reclaim+reset is followed by a push before its attach. A
+trapped signal stops a loader in flight before the bt lock goes. The boot line gains `btfw=`, the
+loader's runs (1 normally, 2 after a failed first push). *Verified:* `tools/tests/radio_hal_test.sh`
+under dash and BusyBox ash (a stub loader: good, failing once, failing twice, after a good push,
+"Download Complete" with exit 3, deaf to TERM at the bound, TERM to the bring-up). *Not yet:* the bench
+adapter (not plugged in on 2026-11-30) and the car.
+
 **The name keeps its suffix (2026-11-26).** `iap2-core`'s `accessory_name` now reads
 `/etc/ocbm/name_suffix` first. The preload writes it from `wlan0` right after loading the driver, before
 any access point (with `hostapd` up `wlan0` reported another address: `CarLink-ff01` for `13d0`), and the

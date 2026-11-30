@@ -81,6 +81,64 @@ is "switched off, the supervisor's prewarm is left to run" "$([ -e "$T/tmp/.radi
 do_boot_preload; r=$?
 is "off stays off, and says how to turn it on" "$r $(tail -1 "$T/log" | grep -c 'rm .*radio_preload_off to turn it on')" "3 1"
 rm -rf "$T"
+# THE FIRMWARE PUSH, BOUNDED AND CHECKED (enigy/ocbm 2.7.1, ported 2026-11-30). A loader that failed was
+# ignored and the attach went on against a chip with no firmware (enigy's bench, 22 Nov: a silent adapter).
+D=$(sed -n '/^do_bt_on() {/,/^}/p' "$F")
+is "bt_on pushes the firmware with the bounded push, before any attach" "$(echo "$D" | awk '/bt_fw_push \|\| return 1/ && !p{p=NR} /setsid \$RADIO_BT_ATTACH_CMD/ && !a{a=NR} END{print (p && p < a) ? "before" : "not before"}')" before
+is "no loader runs unbounded any more" "$(grep -c '^ *\$RADIO_BT_PRELOAD_CMD >/dev/null' "$F")" 0
+is "each reclaim+reset is followed by a push before its attach" "$(echo "$D" | grep -A4 'log "reclaim+reset (attempt $_try)"; bt_reclaim_reset' | grep -c 'bt_fw_push ||')" 1
+is "both lock traps stop a loader in flight before the lock goes" "$(sed -n '/^lock_take() {/,/^}/p' "$F" | grep -c "^  trap '.*bt_fw_stop; rm -rf")" 2
+T=$(mktemp -d); mkdir -p "$T/tmp"
+fw() { sed -n '/^RADIO_BTFW_WAIT=/,/^do_bt_on() {/p' "$F" | sed '$d' | sed "s#/tmp/#$T/tmp/#g"; }
+eval "$(grep '^up_ms() ' "$F")"
+eval "$(fw)"
+LOGP="[radio_hal]"; log() { echo "$*" >> "$T/log"; }
+publish() { shift; echo "$*" > "$T/published"; }
+# The stub loader: FW_SEQ lists each run's behaviour in turn (ok, fail, odd: "Download Complete" then exit 3,
+# hang: deaf to TERM). Its pid goes to $T/loader.pid.
+cat > "$T/loader" <<'STUB'
+#!/bin/sh
+n=$(cat "$FW_DIR/runs" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" > "$FW_DIR/runs"
+echo $$ > "$FW_DIR/loader.pid"
+set -- $FW_SEQ; shift $((n - 1)) 2>/dev/null; m=${1:-ok}
+case "$m" in
+  ok)   echo "Download Complete"; exit 0 ;;
+  odd)  echo "Download Complete"; exit 3 ;;
+  fail) echo "chip at AA:BB:CC:DD:EE:FF no answer"; echo "Download Error"; exit 255 ;;
+  hang) trap '' TERM; while :; do sleep 0.2; done ;;
+esac
+STUB
+chmod +x "$T/loader"
+export FW_DIR="$T"
+RADIO_BT_PRELOAD=1; RADIO_BT_PRELOAD_CMD="$T/loader"; RADIO_SDIO_DEVICE=0x9159; BT_STATE="$T/bt_state"
+fresh() { rm -f "$T/runs" "$T/log" "$T/published" "$T/tmp/.radio_btfw_pushed"; _bt_fw_runs=0; FW_SEQ="$*"; export FW_SEQ; }
+fresh ok; bt_fw_push >>"$T/log"; r=$?
+is "a good push: pushed at once, marked" "$r $(cat "$T/runs") $([ -e "$T/tmp/.radio_btfw_pushed" ] && echo marked)" "0 1 marked"
+fresh fail ok; bt_fw_push >>"$T/log"; r=$?
+is "a push that fails once is pushed again and goes on" "$r $_bt_fw_runs" "0 2"
+fresh fail fail; bt_fw_push >>"$T/log"; r=$?
+is "two failures with no push this boot: no attach" "$r $_bt_fw_runs $(cat "$T/published")" "1 2 result=fail backend=mapped chipset=0x9159 detail=no-firmware"
+is "the failure's lines are logged with the address masked" "$(grep -c '<addr> no answer' "$T/log") $(grep -c 'EE:FF' "$T/log")" "2 0"
+fresh fail; : > "$T/tmp/.radio_btfw_pushed"; bt_fw_push >>"$T/log"; r=$?
+is "a failure after a good push this boot: the chip runs it, the attach goes on, no second run" "$r $(cat "$T/runs")" "0 1"
+fresh odd; bt_fw_push >>"$T/log"; r=$?
+is "Download Complete stands over a non-zero code" "$r $(cat "$T/runs") $(grep -c 'exited 3 after it said Download Complete' "$T/log")" "0 1 1"
+fresh hang hang; RADIO_BTFW_WAIT=1; t0=$(date +%s); bt_fw_push >>"$T/log" 2>&1; r=$?; t1=$(date +%s); RADIO_BTFW_WAIT=10
+sleep 0.3
+is "a loader deaf to TERM is killed at the bound, twice, then no attach" "$r $_bt_fw_runs $(grep -c 'had not returned after 1 s - stopped' "$T/log")" "1 2 2"
+is "it is gone afterwards" "$(kill -0 "$(cat "$T/loader.pid")" 2>/dev/null && echo alive || echo gone)" gone
+is "each stop came within the bound and its KILL (under 8 s for both)" "$([ $((t1 - t0)) -lt 8 ] && echo yes || echo "no: $((t1 - t0)) s")" yes
+is "no watcher or token is left behind" "$(ls -A "$T/tmp" | grep -c '^\.radio_btfw_run')" 0
+# A TERM to the bring-up while the loader runs: the loader is stopped before the bt lock goes.
+fresh hang
+( eval "$(sed -n '/^lock_take() {/,/^}/p' "$F" | sed "s#/tmp/#$T/tmp/#g")"; lock_take bt; bt_fw_preload ) 2>/dev/null &
+bg=$!
+n=0; while [ ! -e "$T/loader.pid" ] && [ "$n" -lt 50 ]; do n=$((n + 1)); sleep 0.1; done
+sleep 0.3; kill -TERM "$bg"; wait "$bg"; r=$?
+is "a TERM ends the bring-up with 143 and lets the lock go" "$r $([ -d "$T/tmp/.radio_lock_bt" ] && echo held || echo free)" "143 free"
+is "the loader went before the lock did" "$(kill -0 "$(cat "$T/loader.pid")" 2>/dev/null && echo alive || echo gone)" gone
+unset FW_DIR FW_SEQ
+rm -rf "$T"
 M="$HERE/ccpa/rootfs/script/start_main_service.sh"
 is "the boot starts the GPIO set-up and the preload before the gadget" "$(awk '/^#/{next} /init_gpio.sh/ && !g{g=NR} /radio_hal.sh boot_preload/ && !p{p=NR} /ocbm_boot.sh/ && !o{o=NR} END{print (g < p && p < o) ? "in order" : "out of order"}' "$M")" "in order"
 is "the hardware watchdog is fed before anything that could hang the boot" "$(awk '/^#/{next} /watchdog -T 60 -t 5 \/dev\/watchdog/ && !w{w=NR} /init_gpio.sh/ && !g{g=NR} END{print (w && w < g) ? "first" : "not first"}' "$M")" first

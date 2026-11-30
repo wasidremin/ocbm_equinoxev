@@ -81,6 +81,11 @@ own log line counted; the closed ones are listed at the end of this section with
   `docs/ops/01_RECOVERY.md`): a frozen adapter now reboots itself about a minute later. In the car: the
   `[start_main_service] hardware watchdog on` line at every start; a start that follows a freeze shows as
   a second boot within a drive.
+- **The bounded Bluetooth firmware push (enigy/ocbm 2.7.1's loader fix, ported 2026-11-30; not yet in a
+  Play build).** After the adapter update from the app that carries it: every `[radio-boot] v1` line ends
+  `btfw=1`; a `btfw=2` means the first push failed and the second worked (`firmware preload exited …` and
+  the loader's last lines are beside it); `detail=no-firmware` means both failed and the app's connect
+  started Bluetooth afresh. Not benched: the adapter was not plugged in.
 - **After-drive summary (T28, built 2026-11-24, in Play 270).** After a drive of a mile or more,
   shift into Park: the card should show over CarPlay for 30 s, close at a tap or on leaving Park, and
   the log should say `drive summary: <m> m, <Wh> Wh, …` with its numbers matching the drive's record in

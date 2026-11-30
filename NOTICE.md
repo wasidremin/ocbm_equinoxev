@@ -31,6 +31,10 @@ came from in their header comments.
   the SDIO card before detection, one Bluetooth attach with no reset in the preload, its helper
   stopped on failure, and the two-boots-in-a-row guard with its `/script/radio_preload_off` file.
   `radio_hal.sh`'s `do_boot_preload` is written here after that design; no code was copied.
+- **enigy/ocbm**, the bounded Bluetooth firmware push (2026-11-30, from OCBM 2.7.1 at 440a0ad: e7d40c6,
+  7072304, 602b8c8, dae79c5, b962536, 3c1addd, 34e7230): `radio_hal.sh`'s `bt_fw_preload`, `bt_fw_watch`,
+  `bt_fw_stop` and `bt_fw_push`, and the trap's stop, ported with changes (no `boot_note` stamps; the
+  verdict logged in this file's words), and the measurements quoted in their comments.
 - **enigy/ocbm**, the access point and the host link (2026-11-21, from 801074f):
   - the AP's DHCP server as BusyBox's `udhcpd` with a 250 ms ARP probe and `auto_time` (a009f90,
     c4679c0);

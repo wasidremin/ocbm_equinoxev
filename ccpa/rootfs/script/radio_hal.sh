@@ -102,9 +102,11 @@ lock_take() {  # $1 = subsystem
   # TWO traps, deliberately. In ash a trapped signal runs the handler and then RESUMES the
   # script: a single combined trap would release the lock on SIGTERM while the bring-up carried
   # on running, so the next caller would take the lock and stack a second attach on top of a
-  # still-live one. The signal trap must therefore also exit.
-  trap 'rm -rf "/tmp/.radio_lock_'"$1"'" 2>/dev/null' EXIT
-  trap 'rm -rf "/tmp/.radio_lock_'"$1"'" 2>/dev/null; trap - EXIT; exit 143' INT TERM HUP
+  # still-live one. The signal trap must therefore also exit. Both stop a Bluetooth firmware loader in
+  # flight before the lock goes (bt_fw_stop: it holds the UART); the signal trap ignores a second
+  # signal meanwhile, so the stop ends before the lock does (enigy/ocbm 2.7.1).
+  trap 'bt_fw_stop; rm -rf "/tmp/.radio_lock_'"$1"'" 2>/dev/null' EXIT
+  trap 'trap "" INT TERM HUP; bt_fw_stop; rm -rf "/tmp/.radio_lock_'"$1"'" 2>/dev/null; trap - EXIT; exit 143' INT TERM HUP
   return 0
 }
 lock_drop() { trap - EXIT INT TERM HUP; rm -rf "/tmp/.radio_lock_$1" 2>/dev/null; }
@@ -579,6 +581,124 @@ bt_power_stamp() {
   return 0
 }
 
+# =============================================================================================
+# THE BLUETOOTH FIRMWARE PUSH, BOUNDED AND CHECKED. Ported from enigy/ocbm 2.7.1 (Unlicense, 440a0ad:
+# e7d40c6, 7072304, 602b8c8, dae79c5, b962536, 3c1addd, 34e7230; NOTICE.md), owner 2026-11-30: "port his
+# loader fix". The NXP branch pushes the chip's firmware over the UART (`fw_loader_linux`) before the
+# attach. Until this it ran with no time limit and its result ignored: on enigy's truck bench of 22 Nov a
+# cold boot's loader exited 255 about 4 s in, the attach went on against a chip with no firmware, and the
+# adapter went silent until its power was cut. The car's adapter is this branch (`RADIO_CHIP=nxp_iw416`
+# in its uploaded logs); no such failure is in them yet (checked 2026-11-29).
+#
+# Now: the loader under a bound (RADIO_BTFW_WAIT s, then TERM, KILL 2 s later); its verdict read from
+# what it printed ("Download Complete" is a push whatever its exit code); a failed push run once more; and
+# two failures with no good push earlier this boot attach nothing (no hciattach, no reset), so the app's
+# next connect starts Bluetooth afresh. enigy measured the timings: a push takes 2.2 to 3.2 s; the loader
+# waits 4 s for the chip's boot loader; before a chip that already runs its firmware it returns 255 after
+# about 4.05 s, and the attach then works. Only a SoC restart or a power cut take the firmware away (both
+# empty /tmp, and every adapter update reboots: fw_apply.sh), so a good push leaves BT_FW_PUSHED and a
+# later failed one this boot lets the attach go on.
+RADIO_BTFW_WAIT=${RADIO_BTFW_WAIT:-10}
+case "$RADIO_BTFW_WAIT" in ''|*[!0-9]*) RADIO_BTFW_WAIT=10 ;; esac
+BT_FW_PUSHED=/tmp/.radio_btfw_pushed
+# A Bluetooth address in the loader's lines, masked (it prints a chip id, a file, baud rates and sizes).
+MAC_MASK='s/[0-9A-Fa-f][0-9A-Fa-f]\(:[0-9A-Fa-f][0-9A-Fa-f]\)\{5\}/<addr>/g'
+write_empty() { { true >"$1"; } 2>/dev/null; }
+
+# One run of the loader. 0: pushed (BT_FW_PUSHED written), or this branch has nothing to push; 1: not, with
+# the loader's code and its last lines (or that the bound stopped it) in the log. _bt_fw_runs counts runs
+# for the boot line.
+bt_fw_preload() {
+  [ -n "$RADIO_BT_PRELOAD" ] && [ -n "${RADIO_BT_PRELOAD_CMD:-}" ] || return 0
+  log "firmware preload: $RADIO_BT_PRELOAD_CMD"
+  _bt_fw_runs=$((${_bt_fw_runs:-0} + 1))
+  up_ms >/dev/null; _bfp_t0=$_um
+  # _bfp_live, _bfp_w, _bfp_tok: the loader, its watcher and this run's own token while they run, for a
+  # trapped signal to stop first (bt_fw_stop); a watcher of the run before must not act on this one's token.
+  _bfp_w=""; _bfp_tok=/tmp/.radio_btfw_run.$$.$_bt_fw_runs
+  write_empty "$_bfp_tok" || _bfp_tok=""
+  $RADIO_BT_PRELOAD_CMD >/tmp/radio_bt_fw.log 2>&1 &
+  _bfp_pid=$!; _bfp_live=$_bfp_pid
+  bt_fw_watch "$_bfp_pid" "$_bfp_tok" $((RADIO_BTFW_WAIT * 1000)) "$_bfp_t0" </dev/null >/dev/null 2>&1 &
+  _bfp_w=$!
+  # The code and time are the loader's own, taken as it returns; the watcher is never waited for (enigy's
+  # hardware test, BusyBox ash: a TERM to a watcher that had not yet reset its inherited trap was lost, and
+  # waiting for it read as a stop at the bound). Its token goes at once; one that missed the kill ends at
+  # its next look, signalling nothing.
+  wait "$_bfp_pid"; _bfp_rc=$?; _bfp_live=""
+  up_ms >/dev/null; _bfp_ms=$((_um - _bfp_t0))
+  if [ -n "$_bfp_tok" ]; then rm -f "$_bfp_tok"; kill "$_bfp_w" 2>/dev/null; else kill -KILL "$_bfp_w" 2>/dev/null; fi
+  _bfp_w=""
+  _bfp_v=$(awk '/Download Complete/ { c = 1 } /Download Error/ { e = 1 }
+    END { v = "other"; if (c) v = "complete"; if (e) v = "error"; print v }' /tmp/radio_bt_fw.log 2>/dev/null)
+  if [ "$_bfp_rc" != 0 ] && [ "$_bfp_v" = complete ]; then
+    log "  firmware preload exited $_bfp_rc after it said Download Complete - taken as pushed"
+    _bfp_rc=0
+  fi
+  if [ "$_bfp_rc" = 0 ]; then
+    write_empty "$BT_FW_PUSHED" || log "  the push's mark could not be written ($BT_FW_PUSHED)"
+    log "  firmware pushed in $_bfp_ms ms"
+    return 0
+  fi
+  log "  firmware preload exited $_bfp_rc after $_bfp_ms ms"
+  if [ "$_bfp_ms" -ge $((RADIO_BTFW_WAIT * 1000)) ]; then
+    log "  the loader had not returned after $RADIO_BTFW_WAIT s - stopped"
+    return 1
+  fi
+  log "  the loader's last lines:"
+  tail -5 /tmp/radio_bt_fw.log 2>/dev/null | cut -c1-160 | sed -e "$MAC_MASK" -e "s/^/$LOGP   /"
+  return 1
+}
+
+# The loader's watcher: TERM to pid $1 once $3 ms have passed since $4 (uptime ms), KILL 2 s after that, each
+# only while the token $2 is there ("": none could be written, then always). A look every 0.5 s; it ends as
+# soon as the token goes, so a watcher whose own kill was lost signals no pid after that.
+bt_fw_watch() {  # $1 pid, $2 token, $3 after_ms, $4 start_ms
+  _bfw_at=$3; _bfw_sig=TERM
+  while [ -z "$2" ] || [ -e "$2" ]; do
+    up_ms >/dev/null
+    if [ $((_um - $4)) -ge "$_bfw_at" ]; then
+      { [ -z "$2" ] || [ -e "$2" ]; } && kill -"$_bfw_sig" "$1" 2>/dev/null
+      [ "$_bfw_sig" = KILL ] && return 0
+      _bfw_sig=KILL; _bfw_at=$((_bfw_at + 2000))
+    fi
+    sleep 0.5
+  done
+}
+
+# A trapped signal (lock_take's traps) ends the wait for the loader at once, and the loader would go on
+# holding the UART that the bt lock's next holder pushes to or attaches on. So before the lock goes: the
+# bound's watcher stopped, the loader sent TERM (KILL 2 s later by a watcher of this stop's own) and reaped.
+# Nothing when no loader runs.
+bt_fw_stop() {
+  [ -n "${_bfp_tok:-}" ] && rm -f "$_bfp_tok"
+  [ -n "${_bfp_w:-}" ] && kill -KILL "$_bfp_w" 2>/dev/null
+  _bfp_w=""
+  [ -n "${_bfp_live:-}" ] || return 0
+  up_ms >/dev/null; _bfs_tok=/tmp/.radio_btfw_stop.$$
+  write_empty "$_bfs_tok" || _bfs_tok=""
+  bt_fw_watch "$_bfp_live" "$_bfs_tok" 0 "$_um" </dev/null >/dev/null 2>&1 &
+  _bfs_w=$!
+  wait "$_bfp_live" 2>/dev/null
+  if [ -n "$_bfs_tok" ]; then rm -f "$_bfs_tok"; else kill -KILL "$_bfs_w" 2>/dev/null; fi
+  _bfp_live=""
+}
+
+# The push: the loader once, once more when it failed. 0: pushed, nothing to push, or the chip runs the
+# firmware pushed earlier this boot; 1: none, and the caller attaches nothing and resets nothing.
+bt_fw_push() {
+  bt_fw_preload && return 0
+  if [ -e "$BT_FW_PUSHED" ]; then
+    log "  the chip runs the firmware pushed earlier this boot - the attach goes on"
+    return 0
+  fi
+  log "  the firmware push failed - pushing it once more"
+  bt_fw_preload && return 0
+  log "  the firmware push failed twice - no attach, and no reset after it"
+  publish "$BT_STATE" "result=fail" "backend=mapped" "chipset=$RADIO_SDIO_DEVICE" "detail=no-firmware"
+  return 1
+}
+
 do_bt_on() {
   caps || { publish "$BT_STATE" "result=unsupported" "detail=no-descriptor"; return 3; }
 
@@ -723,8 +843,7 @@ do_bt_on() {
         log "       contains an hci_uart module."
       fi
 
-      [ -n "$RADIO_BT_PRELOAD" ] && [ -n "${RADIO_BT_PRELOAD_CMD:-}" ] && {
-        log "firmware preload: $RADIO_BT_PRELOAD_CMD"; $RADIO_BT_PRELOAD_CMD >/dev/null 2>&1; }
+      bt_fw_push || return 1
 
       # NEVER launch an attach while another helper still owns the UART. Learned on hardware:
       # a controller can sit at `UP RUNNING` and still be wedged (name read times out), so we
@@ -787,6 +906,10 @@ do_bt_on() {
         _try=$((_try+1))
         if [ "$_try" -gt 1 ] || pgrep -x "$_helper" >/dev/null 2>&1 || ps | grep -v grep | grep -qw "$_helper"; then
           log "reclaim+reset (attempt $_try)"; bt_reclaim_reset
+          # A push after each reset, before its attach (enigy/ocbm 2.7.1): the gpio1 pulse most likely
+          # leaves the firmware running (by hand on enigy's bench, 20 Nov), and then the push fails in
+          # about 4 s and the attach goes on; with no firmware and no good push this boot, nothing more.
+          bt_fw_push || { log "  attempt $_try attaches nothing: no firmware after its reset"; return 1; }
         fi
         log "attach attempt $_try: $RADIO_BT_ATTACH_CMD"
         setsid $RADIO_BT_ATTACH_CMD </dev/null >/tmp/radio_bt_attach.log 2>&1 &
@@ -883,7 +1006,8 @@ do_bt_prewarm() {
 # file, written by hand, turns it off too. Off, or with a radio_hal.sh without this verb, the
 # supervisor's own bt_prewarm runs as before. Each step goes to /script/.radio_preload.log as well,
 # synced, so a boot that hangs leaves where it stopped (the next boot's preload logs it, then starts it
-# afresh). One line per boot, uptime ms: [radio-boot] v1 start= gpio= sdio= caps= bt= wlan= done= rc=.
+# afresh). One line per boot, uptime ms: [radio-boot] v1 start= gpio= sdio= caps= bt= wlan= done= rc=, and
+# btfw=, the firmware loader's runs (bt_fw_push: 2 when the first push failed; - with no loader).
 PRELOAD_OFF=/script/radio_preload_off
 PRELOAD_MARK=/script/.radio_preload_inflight
 PRELOAD_UNFINISHED=/script/.radio_preload_unfinished
@@ -966,7 +1090,7 @@ do_boot_preload() {
   [ "$_wl" = 1 ] && rm -rf /tmp/.radio_lock_wlan
   trap - EXIT INT TERM HUP
   rm -f "$PRELOAD_MARK" "$PRELOAD_UNFINISHED"; plog done
-  echo "[radio-boot] v1 start=$_b0 gpio=$_bg sdio=$_bs caps=$_bc bt=$_bb wlan=$_bw done=$(up_ms) rc=$_br" >> /tmp/box.log
+  echo "[radio-boot] v1 start=$_b0 gpio=$_bg sdio=$_bs caps=$_bc bt=$_bb wlan=$_bw done=$(up_ms) rc=$_br btfw=${_bt_fw_runs:--}" >> /tmp/box.log
   return "$_br"
 }
 
