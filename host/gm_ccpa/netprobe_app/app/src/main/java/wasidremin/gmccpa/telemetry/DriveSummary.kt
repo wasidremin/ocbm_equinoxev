@@ -48,9 +48,19 @@ object DriveSummary {
     /** Pure: the gear moved into Park from a gear that was known not to be Park. Unknown readings are skipped by the caller. */
     fun parkedAfterDriving(wasParked: Boolean?, parked: Boolean): Boolean = parked && wasParked == false
 
-    /** Pure: whether [drive] earns a summary: a drive of [MIN_DRIVE_M] that has not had one. */
-    fun worthShowing(drive: Trip?, shownT0: Long?): Boolean =
-        drive != null && drive.kind == Trip.Kind.DRIVE && drive.distM >= MIN_DRIVE_M && drive.t0 != shownT0 &&
+    /** The last summary shown: the drive's start, and how far it had gone then. */
+    data class Shown(val t0: Long, val distM: Double)
+
+    /**
+     * Pure: whether [drive] earns a summary: a drive of [MIN_DRIVE_M], and, when this drive already had one
+     * ([shown]), another [MIN_DRIVE_M] driven since. A stop of under 4 minutes does not close a drive, so the
+     * school drop-off and the trip home were one drive and the summary showed only at the drop-off (owner,
+     * 2026-11-30: "it pops up, but not the rest of the trip"; that day's log: shown at 1821 m, "not shown" at
+     * the final Park at 7294 m). A Park at a light right after a summary still shows nothing.
+     */
+    fun worthShowing(drive: Trip?, shown: Shown?): Boolean =
+        drive != null && drive.kind == Trip.Kind.DRIVE && drive.distM >= MIN_DRIVE_M &&
+            (shown == null || drive.t0 != shown.t0 || drive.distM - shown.distM >= MIN_DRIVE_M) &&
             TripStats.whPerKm(drive) != null
 
     /**

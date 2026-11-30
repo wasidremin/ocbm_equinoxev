@@ -34,7 +34,21 @@ class DriveSummaryTest {
         val d = drive(t, 2.0, 180.0, open = true)
         assertTrue(DriveSummary.worthShowing(d, null))
         // Parked at a light in Park and moved off again inside the same drive: one summary.
-        assertFalse(DriveSummary.worthShowing(d, d.t0))
+        assertFalse(DriveSummary.worthShowing(d, DriveSummary.Shown(d.t0, d.distM)))
+    }
+
+    @Test fun theSameDriveShowsAgainAtTheNextParkAMileOrMoreOn() {
+        // 2026-11-30: a school drop-off (under 4 minutes, so the drive stayed open) showed the summary at
+        // 1821 m, and the final Park at 7294 m showed nothing.
+        val t = 40 * day
+        val dropOff = drive(t, 1.821, 360.0, open = true)
+        val shown = DriveSummary.Shown(dropOff.t0, dropOff.distM)
+        val home = dropOff.copy(t1 = t + 600_000L, distM = 7294.0)
+        assertTrue(DriveSummary.worthShowing(home, shown))
+        // Less than a mile since the last one: still nothing.
+        assertFalse(DriveSummary.worthShowing(dropOff.copy(distM = 1821.0 + 1500.0), shown))
+        // Another drive altogether is shown whatever the last one was.
+        assertTrue(DriveSummary.worthShowing(drive(t + day, 2.0, 180.0, open = true), shown))
     }
 
     @Test fun theOpenDriveIsComparedWithItsRouteAndCountedOnceInTheMonth() {

@@ -28,7 +28,7 @@ Adapter firmware installs it (T20); before that, or for the boot path, a bench i
 | T23 Apple's own turn card on the driver display | Built and tried on the car 2026-11-14: Apple's card replaces the map on the one feed. Map and card together (a second feed) declined by the owner; settings reworked so Apple's card is a Turn card choice and the bottom-right panel can hold another card beside it |
 | T26 "Try this drive" card | New 2026-11-14, not started |
 | T27 "Why didn't CarPlay connect?" | Built 2026-11-22, app only; not yet on the car |
-| T28 After-drive summary | Built 2026-11-24, app only; emulator-checked, not yet on the car |
+| T28 After-drive summary | Built 2026-11-24, seen in the car 2026-11-29/30; 2026-11-30 a second summary for a drive that goes on a mile after a short stop, not yet on the car |
 | T29 Charging card | New 2026-11-14, not started |
 | T30 Weather-aware arrival estimate | New 2026-11-14, not started |
 | T31 Mileage log | New 2026-11-14, not started; also needs the server |
@@ -1321,6 +1321,15 @@ under the bar, then under the emulator's own bars); it closed itself after 30 s 
 closed (30 s)`); a VHAL gear injection to Drive closed it (`closed (left Park)`) and back to Park
 logged `not shown (no drive)`. *Not verified:* the tap (the headless emulator's system server
 crashed in `libinput` on every injected tap, twice), and a real drive's summary: not yet on the car.
+
+**In the car, and one rule changed (2026-11-30).** The car's logs show it working: 2026-11-29, a 2455 m
+drive summarised and closed after 30 s; 2026-11-30, shown at a school drop-off (1821 m) and closed on
+leaving Park 19 s later. But that morning's final Park logged `not shown (7294 m)`: a stop of under 4
+minutes does not close a drive, and the rule was one summary per drive (owner: "it pops up, but not the
+rest of the trip"). Now the same drive shows again at a Park a mile or more after its last summary, with
+the whole drive so far; a Park at a light right after one still shows nothing, and a skip says how far
+the drive had gone at its last summary. *Verified:* `DriveSummaryTest`
+(`theSameDriveShowsAgainAtTheNextParkAMileOrMoreOn`), 672 unit tests. *Not yet:* the car.
 
 ## T29. Charging card (raised 2026-11-14)
 

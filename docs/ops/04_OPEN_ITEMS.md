@@ -90,7 +90,9 @@ own log line counted; the closed ones are listed at the end of this section with
   shift into Park: the card should show over CarPlay for 30 s, close at a tap or on leaving Park, and
   the log should say `drive summary: <m> m, <Wh> Wh, …` with its numbers matching the drive's record in
   Insights ▸ Trips once it closes (4 min later). A short hop logs `not shown (<m> m)`. The tap has not
-  been checked anywhere yet.
+  been checked anywhere yet. Seen in the car 2026-11-29 and 11-30 (shown, closed after 30 s and on
+  leaving Park). Since 2026-11-30 (next build): after a short stop that showed it (the school drop-off),
+  the final Park a mile or more on shows it again for the whole drive.
 
 - **Connection state, log hand-off and lyrics with no artist (2026-11-27, Play 274).** In
   the car, off Wi-Fi: Settings ▸ Advanced's data row starts "No connection now", and Upload logs says

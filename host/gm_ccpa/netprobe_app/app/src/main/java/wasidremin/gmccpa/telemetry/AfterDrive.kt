@@ -30,7 +30,7 @@ object AfterDrive {
     @Volatile var listener: (() -> Unit)? = null
 
     @Volatile private var wasParked: Boolean? = null
-    @Volatile private var shownT0: Long? = null
+    @Volatile private var shown: DriveSummary.Shown? = null
     @Volatile private var dir: java.io.File? = null
 
     fun load(ctx: Context) {
@@ -61,11 +61,12 @@ object AfterDrive {
         val now = System.currentTimeMillis()
         val live = DriveLive.fresh(now)
         val drive = live?.drive
-        if (!DriveSummary.worthShowing(drive, shownT0)) {
-            log.i("drive summary: not shown (${if (drive == null) "no drive" else "${drive.distM.toInt()} m"})")
+        if (!DriveSummary.worthShowing(drive, shown)) {
+            val last = shown?.takeIf { drive != null && it.t0 == drive.t0 }?.let { ", ${it.distM.toInt()} m at its last summary" } ?: ""
+            log.i("drive summary: not shown (${if (drive == null) "no drive" else "${drive.distM.toInt()} m$last"})")
             return
         }
-        shownT0 = drive!!.t0
+        shown = DriveSummary.Shown(drive!!.t0, drive.distM)
         val cap = live.capWh
         val folder = dir
         io.execute {
