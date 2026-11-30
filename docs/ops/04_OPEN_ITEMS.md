@@ -57,7 +57,7 @@ canonical control, box-autonomous page-on-boot) are **not** open items and are n
 ### GM app and the car (Equinox EV), re-checked 2026-11-26
 
 Car-side items. The owning document holds the detail; this list only says what is open. Play
-high-water mark: versionCode 274 (`4.0+offline-clear`, 2026-11-27; `host/gm_ccpa/docs/14_LESSONS_LEARNED.md` §6).
+high-water mark: versionCode 275 (`4.0+btfw-summary`, 2026-11-30; `host/gm_ccpa/docs/14_LESSONS_LEARNED.md` §6).
 Re-checked 2026-11-26 against the car's uploads through 2026-11-26 00:49 UTC (app 269): each item's
 own log line counted; the closed ones are listed at the end of this section with that evidence.
 
@@ -81,8 +81,8 @@ own log line counted; the closed ones are listed at the end of this section with
   `docs/ops/01_RECOVERY.md`): a frozen adapter now reboots itself about a minute later. In the car: the
   `[start_main_service] hardware watchdog on` line at every start; a start that follows a freeze shows as
   a second boot within a drive.
-- **The bounded Bluetooth firmware push (enigy/ocbm 2.7.1's loader fix, ported 2026-11-30; not yet in a
-  Play build).** After the adapter update from the app that carries it: every `[radio-boot] v1` line ends
+- **The bounded Bluetooth firmware push (enigy/ocbm 2.7.1's loader fix, ported 2026-11-30; Play 275, adapter
+  firmware b1f5d94629ba).** After the adapter update from the app that carries it: every `[radio-boot] v1` line ends
   `btfw=1`; a `btfw=2` means the first push failed and the second worked (`firmware preload exited …` and
   the loader's last lines are beside it); `detail=no-firmware` means both failed and the app's connect
   started Bluetooth afresh. Not benched: the adapter was not plugged in.
@@ -91,7 +91,7 @@ own log line counted; the closed ones are listed at the end of this section with
   the log should say `drive summary: <m> m, <Wh> Wh, …` with its numbers matching the drive's record in
   Insights ▸ Trips once it closes (4 min later). A short hop logs `not shown (<m> m)`. The tap has not
   been checked anywhere yet. Seen in the car 2026-11-29 and 11-30 (shown, closed after 30 s and on
-  leaving Park). Since 2026-11-30 (next build): after a short stop that showed it (the school drop-off),
+  leaving Park). Since Play 275 (2026-11-30): after a short stop that showed it (the school drop-off),
   the final Park a mile or more on shows it again for the whole drive.
 
 - **Connection state, log hand-off and lyrics with no artist (2026-11-27, Play 274).** In

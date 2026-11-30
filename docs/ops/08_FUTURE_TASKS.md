@@ -1240,8 +1240,8 @@ car's uploaded logs (31 timelines; page outcomes per start since the 3.2 s page 
 change, so not weighed above: the Bluetooth firmware push bounded, checked, retried once, and no attach
 without firmware (`docs/wireless/01_BT_AND_RADIO.md`, "No attach without firmware"). The car's adapter is
 the NXP IW416 branch the fix is for. *Verified:* `radio_hal_test.sh` under dash and BusyBox ash. *Not yet:*
-the bench adapter, the car. Reaches the car through Settings ▸ Advanced ▸ Adapter firmware in the next
-app release.
+the bench adapter, the car. Reaches the car through Settings ▸ Advanced ▸ Adapter firmware in Play 275
+(adapter firmware b1f5d94629ba).
 
 **enigy/ocbm 2.7.0 (2026-11-22, not ported).** Both radios loaded together and earlier in the boot, the
 radio description kept across boots: 13.8 to 16.9 s from power-on to picture on enigy's bench against
@@ -1329,7 +1329,7 @@ minutes does not close a drive, and the rule was one summary per drive (owner: "
 rest of the trip"). Now the same drive shows again at a Park a mile or more after its last summary, with
 the whole drive so far; a Park at a light right after one still shows nothing, and a skip says how far
 the drive had gone at its last summary. *Verified:* `DriveSummaryTest`
-(`theSameDriveShowsAgainAtTheNextParkAMileOrMoreOn`), 672 unit tests. *Not yet:* the car.
+(`theSameDriveShowsAgainAtTheNextParkAMileOrMoreOn`), 672 unit tests. In Play 275. *Not yet:* the car.
 
 ## T29. Charging card (raised 2026-11-14)
 
