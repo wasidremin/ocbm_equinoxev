@@ -2,6 +2,7 @@ package wasidremin.gmccpa.nav
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -106,15 +107,17 @@ class DriveCardTest {
         assertNull(DriveCard.nowFigure(null, 25.0, false))
     }
 
-    @Test fun thePowerLineGivesOrdinaryDrivingMostOfItsLength() {
-        assertEquals(0f, DriveCard.powerFraction(0.0), 0f)
-        assertEquals(1f, DriveCard.powerFraction(400_000.0), 0f)
-        assertEquals(-1f, DriveCard.powerFraction(-400_000.0), 0f)
-        assertTrue(DriveCard.powerFraction(18_000.0) in 0.3f..0.4f)
-        assertTrue(DriveCard.powerFraction(-20_000.0) in -0.55f..-0.45f)
-        assertEquals("18 kW", DriveCard.kwText(18_400.0))
-        assertEquals("−21 kW", DriveCard.kwText(-20_600.0))
-        assertEquals("0 kW", DriveCard.kwText(-300.0))
+    @Test fun theBatteryLineReadsToATenthAndTheRangeInWholeUnits() {
+        assertEquals("67.4%", DriveCard.pctText(67.43))
+        assertEquals("100.0%", DriveCard.pctText(100.2))
+        assertEquals("0.0%", DriveCard.pctText(-0.4))
+        val mi = wasidremin.gmccpa.telemetry.TripStats.M_PER_MILE
+        assertEquals("≈ 212 mi", DriveCard.rangeText(212.4 * mi, metric = false))
+        assertEquals("≈ 341 km", DriveCard.rangeText(341_400.0, metric = true))
+        assertEquals("", DriveCard.rangeText(null, metric = false))
+        // Amber where an arrival would be low.
+        assertTrue(DriveCard.lowBattery(DriveCard.Charge(9.9, null)))
+        assertFalse(DriveCard.lowBattery(DriveCard.Charge(10.0, null)))
     }
 
     @Test fun theArrivalFigureAlwaysHasOneHome() {
@@ -149,6 +152,9 @@ class DriveCardTest {
         assertNull(DriveCard.sampleFace("first").last)
         assertTrue(DriveCard.sampleFace("first").line.isEmpty())
         assertTrue(DriveCard.sampleFace(null).let { it.past.last().x <= it.startX!! && it.line.first().x >= it.startX!! })
+        assertNotNull(DriveCard.sampleFace("worse").charge?.rangeM)
+        assertTrue(DriveCard.lowBattery(DriveCard.sampleFace("low").charge!!))
+        assertFalse(DriveCard.lowBattery(DriveCard.sampleFace(null).charge!!))
         assertTrue(DriveCard.sampleArrival("low").low)
         assertTrue(DriveCard.sampleArrival("short").short)
         assertEquals(62, DriveCard.sampleArrival(null).pct)

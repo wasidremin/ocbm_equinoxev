@@ -38,6 +38,7 @@ Adapter firmware installs it (T20); before that, or for the boot path, a bench i
 | T37 Equalizer | Built 2026-11-26 (Screen & Sound ▸ Sound, default Flat); unit tests and the emulator's drawing, not yet heard in the car |
 | T38 Turn alert on the driver display | New 2026-11-26, not started |
 | T39 Settings per iPhone | Built 2026-11-26 (the sound, the media pane, the screen layout); unit tests; not yet in the car |
+| T40 Own range and battery on the drive card | Built 2026-12-01 in place of the power line; unit tests and the emulator's drawing, not yet on the car |
 
 *Needs adapter firmware*
 
@@ -1679,6 +1680,35 @@ connect, not a restart of a working session. Forget a phone and its settings go.
 settings (expected first|connected): phone N of M drives — …`, no name or address. *Verified:*
 `PhoneProfilesTest` (the rule, a week of two drivers, the stored form), the app's 653 tests. *Not yet:*
 the car, and the emulator (the adapter and phone had left the bench).
+
+## T40. Own range and battery on the drive card (raised 2026-12-01)
+
+**What.** The owner: the car's range ("the guessometer") "is notoriously off"; the drive card should give
+its own, from what this car actually uses, and the battery percentage, in place of the power line, which
+GM's own gauge already shows. **Done means.** Over winter drives the card's range holds up better than the
+car's, by the log below, and the owner trusts it.
+
+**Why the car's is off** (the server's drive history, 108 drives, 2026-10-13 to 11-12, checked 2026-12-01).
+The car's range divided by the battery came to 3.67 to 3.96 mi/kWh at the start of every drive (median
+3.92), whatever the weather, while the car used 3.66 at a median 17 C. Per mile driven the car's range
+fell a median 1.07 miles, 0.65 to 1.52 between drives.
+
+**Built 2026-12-01, app only** (owner: "Everything looks good. Go ahead and build it").
+`DriveOutlook.range`: the battery over what the car used across its newest 1,500 km of drives (everything
+included: warm-ups, stops, speed), moved by the model's 3.55 Wh/km for each degree today is colder than
+those drives were on average. Mid-drive the drive so far counts as the arrival estimate's does (a quarter
+at 100 km past the warm-up). Under 50 km of log, the bare model. To an empty battery: what GM keeps back
+below the reported energy is not known. Two variants built on the model (a typical speed and a typical
+drive's warm-up) missed the log's own average by 5 to 9%, so the rate is the log's, and only the
+temperature is the model's. The log's coldest drive was 3 C: below it the cold term is untested.
+The card's bottom row: the battery to a tenth of a percent, a bar filled to it (amber under 10%), and
+"≈ 212 mi"; a thin bar alone on the folded pill. The power line, its kW and its easing are gone; the NOW
+figure still comes from `LivePower`. Log, once a mile: `drive card: battery P%, range N m at R Wh/km,
+car's M m`. *Verified:* `DriveOutlookTest` (the log's rate at its temperature, colder and warmer, the
+newest 1,500 km, the bare model, a bad day mid-drive, the motion credited), `DriveCardTest` (the text, the
+amber, the samples), the app's 676 tests; the emulator's driver display at 2000x810, open, folded, docked,
+day, night and low, with the Settings samples. *Not yet:* the car. The percentage is the energy over
+84.59 kWh; whether it matches the car's own percentage is to be read once in the car.
 
 ## Left off this plan
 

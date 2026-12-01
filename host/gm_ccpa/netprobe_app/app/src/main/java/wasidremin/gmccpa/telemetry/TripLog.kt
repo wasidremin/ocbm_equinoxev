@@ -383,7 +383,7 @@ class TripRecorder(
     /** What the car reads right now, with the drive in progress, for [DriveLive]. */
     fun live(t: Long): DriveLive.State = DriveLive.State(openDrive(), b.takeIf { it.isFinite() }, capWh, tempC,
         speedMps = abs(speed), metric = distUnits == KILOMETERS, atMs = t, marks = drive?.marks?.toList() ?: emptyList(),
-        tail = tail, powerW = power.watts?.takeIf { drive != null && t - power.atMs in 0..LIVE_POWER_FRESH_MS })
+        tail = tail, powerW = power.watts?.takeIf { drive != null && t - power.atMs in 0..LIVE_POWER_FRESH_MS }, carRangeM = rangeM)
 
     /** Everything needed to pick up after the process is killed, as one small JSON document. */
     fun checkpoint(): String {
@@ -508,6 +508,8 @@ object DriveLive {
         val tail: List<RollingEfficiency.Mark> = emptyList(),
         /** The power in use now, in watts, negative regenerating ([LivePower]); null when unknown. */
         val powerW: Double? = null,
+        /** The car's own range (`RANGE_REMAINING`), metres: logged beside the drive card's. */
+        val carRangeM: Double? = null,
     )
 
     /** A reading older than this is the past: on-change properties go quiet at a long stop, not for this long. */

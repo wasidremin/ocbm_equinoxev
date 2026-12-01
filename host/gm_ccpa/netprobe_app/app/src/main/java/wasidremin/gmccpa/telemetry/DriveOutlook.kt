@@ -33,6 +33,16 @@ import kotlin.math.abs
  * What it cannot see: hills and wind ahead, and how the speed is spread over the route (the phone
  * sends one time for all of it).
  *
+ * ## The range
+ * The car's own range (`RANGE_REMAINING`) divides the battery by an almost fixed rate: over the same
+ * month of drives it implied 3.67 to 3.96 mi/kWh at the start of every drive, median 3.92, while the
+ * car used 3.66 at a median 17 C, and it took off 0.65 to 1.52 miles of range per mile driven
+ * (checked 2026-12-01). [range] divides the battery by what the car actually used over its last
+ * [RANGE_LOG_M] of drives, warm-ups, stops and speeds included, moved by [COLD_WH_KM_PER_C] for each
+ * degree today is colder or warmer than those drives were. At the log's own temperature it is the
+ * log's average by construction; at 0 C it is about 2.9 mi/kWh. The log's coldest drive was 3 C, so
+ * below that the cold term is the model's alone.
+ *
  * Pure functions over [Trip] records; no file, no clock, no Android.
  */
 object DriveOutlook {
@@ -71,6 +81,12 @@ object DriveOutlook {
     const val LOW_ARRIVAL_PCT = 10.0
     /** With no speed from the phone and no history: a mixed drive. */
     const val DEFAULT_SPEED_MPS = 15.0
+    /** [range] averages the newest drives up to this distance: about a month of this car's driving. */
+    const val RANGE_LOG_M = 1_500_000.0
+    /** Under this much logged driving [range] uses the bare model. */
+    const val RANGE_MIN_LOG_M = 50_000.0
+    /** The bare model's drive, for spreading the warm-up: the log's mean drive was 15.5 km (2026-10-13 to 11-12). */
+    const val DEFAULT_DRIVE_M = 15_000.0
 
     enum class Basis { ROUTE, SIMILAR, ALL, MODEL }
 
@@ -119,10 +135,32 @@ object DriveOutlook {
         return local.withDayOfMonth(1).toLocalDate().atStartOfDay().toInstant(local.offset).toEpochMilli()
     }
 
+    /** How far below [MILD_C] a temperature is; above it, nothing. */
+    private fun cold(tempC: Double): Double = (MILD_C - tempC).coerceAtLeast(0.0)
+
+    /** What the car used over its recent drives: Wh/km, and their distance-weighted [cold]. */
+    class RangeBasis(val whPerKm: Double, val coldC: Double, val distM: Double)
+
+    /**
+     * Pure: the newest finished drives of [drives] up to [RANGE_LOG_M], as one rate and one
+     * temperature. A drive with no temperature counts as mild. Null under [RANGE_MIN_LOG_M].
+     */
+    fun rangeBasis(drives: List<Trip>): RangeBasis? {
+        var dist = 0.0; var wh = 0.0; var coldM = 0.0
+        for (t in drives.asReversed()) {
+            if (t.kind != Trip.Kind.DRIVE || t.open || t.distM < TripRecorder.MIN_DRIVE_M) continue
+            dist += t.distM; wh += t.netWh; coldM += cold(t.tempC ?: MILD_C) * t.distM
+            if (dist >= RANGE_LOG_M) break
+        }
+        if (dist < RANGE_MIN_LOG_M || wh <= 0.0) return null
+        return RangeBasis(wh / (dist / 1000.0), coldM / dist, dist)
+    }
+
     /** The drive log, read once: every usable drive as a [Sample], and the repeated routes. */
     class History(val drives: List<Trip>) {
         val index: TripStats.RouteIndex = TripStats.routes(drives)
         val samples: List<Sample> = drives.mapNotNull { sample(it) }
+        val rangeBasis: RangeBasis? = rangeBasis(drives)
         private val byRoute: Map<String, List<Sample>> =
             index.repeated.associate { r -> r.key to r.runs.mapNotNull { sample(it) } }
 
@@ -197,6 +235,20 @@ object DriveOutlook {
         val arrival: Arrival?,
     )
 
+    /** The drive under way's `k` so far ([cruiseRate] over the model at its speed and [temp]). */
+    private fun kNow(d: Trip?, speedNowMps: Double, temp: Double?): Double? {
+        if (d == null) return null
+        val rate = cruiseRate(d, speedNowMps) ?: return null
+        return (rate / cruise(d.distM / d.movingS, temp)).coerceIn(MIN_K, MAX_K)
+    }
+
+    /** How much the drive so far counts against the usual: nothing at first, [BLEND_MAX] at the most. */
+    private fun nowWeight(d: Trip?, kNow: Double?): Double {
+        if (d == null || kNow == null) return 0.0
+        val post = (d.distM - d.warmM).coerceAtLeast(0.0)
+        return BLEND_MAX * post / (post + BLEND_HALF_M)
+    }
+
     fun outlook(i: Input, h: History?): Outlook {
         val d = i.drive?.takeIf { it.kind == Trip.Kind.DRIVE }
         val driven = d?.distM ?: 0.0
@@ -205,14 +257,13 @@ object DriveOutlook {
         val base = baseline(h, d?.lat0, d?.lon0, if (ahead != null) driven + ahead else driven.takeIf { it > 0.0 }, routeKnown = ahead != null)
 
         val speedSoFar = d?.takeIf { it.movingS > 0.0 }?.let { it.distM / it.movingS }
-        val kNow = d?.let { cruiseRate(it, i.speedMps) }?.let { (it / cruise(speedSoFar!!, temp)).coerceIn(MIN_K, MAX_K) }
+        val kNow = kNow(d, i.speedMps, temp)
         val verdict = if (kNow != null && base.basis != Basis.MODEL) TripStats.verdict(kNow, base.k) else null
 
         val battery = i.batteryWh?.takeIf { it.isFinite() }
         val cap = i.capWh?.takeIf { it > 1000.0 }
         val arrival = if (ahead != null && battery != null && cap != null) {
-            val post = (driven - (d?.warmM ?: 0.0)).coerceAtLeast(0.0)
-            val w = if (kNow == null) 0.0 else BLEND_MAX * post / (post + BLEND_HALF_M)
+            val w = nowWeight(d, kNow)
             val k = base.k * (1 - w) + (kNow ?: base.k) * w
             val speed = (i.aheadS?.takeIf { it.isFinite() && it > 0.0 }?.let { ahead / it } ?: base.speedMps ?: speedSoFar
                 ?: DEFAULT_SPEED_MPS).coerceIn(MIN_SPEED_MPS, MAX_SPEED_MPS)
@@ -222,5 +273,29 @@ object DriveOutlook {
             Arrival((battery - energy) / cap * 100.0, energy, per, speed)
         } else null
         return Outlook(d?.let { TripStats.whPerKm(it) }?.takeIf { it.isFinite() && it > 0.0 }, verdict, base, kNow, arrival)
+    }
+
+    /** The car's range by this car's own record: [m] metres, at [whPerKm]. */
+    class Range(val m: Double, val whPerKm: Double)
+
+    /**
+     * Pure: how far the battery takes the car at the rate it has actually used lately
+     * ([History.rangeBasis]), moved for today's temperature, and as the drive under way goes on
+     * against its usual ([nowWeight]), the drive so far too. To an empty battery: the car reports
+     * energy, and what it keeps back below that is not known. The bare model, a mixed drive with
+     * its warm-up spread over [DEFAULT_DRIVE_M], with too little log. Null with no battery reading.
+     */
+    fun range(i: Input, h: History?): Range? {
+        val battery = i.batteryWh?.takeIf { it.isFinite() && it >= 0.0 } ?: return null
+        val d = i.drive?.takeIf { it.kind == Trip.Kind.DRIVE }
+        val temp = i.tempC ?: d?.tempC
+        val rb = h?.rangeBasis
+        val usual = if (rb != null) rb.whPerKm + (temp?.let { COLD_WH_KM_PER_C * (cold(it) - rb.coldC) } ?: 0.0)
+            else cruise(DEFAULT_SPEED_MPS, temp) + WARMUP_WH / (DEFAULT_DRIVE_M / 1000.0)
+        val base = baseline(h, null, null, null, routeKnown = false)
+        val kNow = kNow(d, i.speedMps, temp)
+        val w = nowWeight(d, kNow)
+        val per = (usual * (1 - w + w * (kNow ?: base.k) / base.k)).coerceAtLeast(BASE_WH_KM)
+        return Range((battery + REGEN * kineticWh(i.speedMps)) / per * 1000.0, per)
     }
 }

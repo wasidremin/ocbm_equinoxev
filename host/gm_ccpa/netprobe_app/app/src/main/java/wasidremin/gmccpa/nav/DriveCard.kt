@@ -23,8 +23,6 @@ import java.util.concurrent.Executors
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.roundToInt
-import kotlin.math.sign
-import kotlin.math.sqrt
 
 /**
  * The drive in progress on the driver display ([ClusterLayout.Slot.DRIVE]): how far a kWh is taking
@@ -39,8 +37,10 @@ import kotlin.math.sqrt
  * - **The line** is the last ten miles, smoothed ([RollingEfficiency.trace]). A new drive starts with
  *   the end of the drive before in grey, and a ring on the line marks where this one began. A dashed
  *   line is the usual (this month, else lifetime). The dot at its right end is now.
- * - **The power line** along the bottom runs right while the car uses power and left, in green, while
- *   it regenerates, with the kW beside it.
+ * - **The battery line** along the bottom (owner, 2026-12-01, in place of a power line that repeated
+ *   GM's own gauge): the battery to a tenth of a percent, and how far it takes the car at the rate
+ *   this car has actually used lately, moved for today's temperature ([DriveOutlook.range]). The
+ *   car's own range assumes an almost fixed 3.9 mi/kWh; see [DriveOutlook]'s "The range".
  *
  * Free on the map it opens when it is safe and useful to read: while the car stands ([STOPPED_MS]),
  * with no route (no turn card then), and for [OPEN_MS] when the last mile flips between better and
@@ -75,6 +75,8 @@ object DriveCard {
         /** Where this drive began on the line, when the drive before is showing. */
         val startX: Float?,
         val metric: Boolean,
+        /** The battery and the range; null before the car has reported the battery. */
+        val charge: Charge? = null,
     ) {
         /** What the dashed line is: this month, or lifetime before the month has a drive. */
         val usual: Double? get() = month ?: lifetime
@@ -84,6 +86,9 @@ object DriveCard {
         val unitWord: String get() = if (metric) "km" else "mi"
         val rate: String get() = if (metric) "km/kWh" else "mi/kWh"
     }
+
+    /** The battery now, percent of the pack, and how far it takes the car ([DriveOutlook.range]), metres. */
+    data class Charge(val pct: Double, val rangeM: Double?)
 
     /** The battery on arrival, drawn with the turn card or with this card ([arrivalHere]). */
     data class Arrival(val pct: Int, val low: Boolean, val short: Boolean)
@@ -104,11 +109,7 @@ object DriveCard {
     const val ARRIVAL_STEP = 3
     /** A route that reports none for this long has ended; a reroute passes through "no route" for a moment. */
     const val ROUTE_GONE_MS = 15_000L
-    /** The power line is full at this much: the Equinox EV's front motor is 157 kW. */
-    const val POWER_FULL_W = 150_000.0
-    const val REGEN_FULL_W = 80_000.0
-    /** The power line and the figure ease toward a new reading over about this long. */
-    const val POWER_EASE_MS = 350f
+    /** The figure eases toward a new reading over about this long. */
     const val FIGURE_EASE_MS = 1600f
 
     /** Bench only (`--es drive_face good|worse|first|low|short`): the Settings sample, and the arrival sample. */
@@ -146,7 +147,7 @@ object DriveCard {
      */
     fun face(marks: List<RollingEfficiency.Mark>, tail: List<RollingEfficiency.Mark>, monthWhPerKm: Double?,
              lifetimeWhPerKm: Double?, monthLabel: String, metric: Boolean,
-             windowUnits: Double = RollingEfficiency.LINE_WINDOW): Face? {
+             windowUnits: Double = RollingEfficiency.LINE_WINDOW, charge: Charge? = null): Face? {
         if (marks.isEmpty()) return null
         val unit = if (metric) 1000.0 else wasidremin.gmccpa.telemetry.TripStats.M_PER_MILE
         val last = RollingEfficiency.span(marks, unit)?.takeIf { it.distM >= unit * 0.95 }
@@ -165,6 +166,7 @@ object DriveCard {
             line = pts(trace.now),
             startX = trace.startX?.toFloat(),
             metric = metric,
+            charge = charge,
         )
     }
 
@@ -202,19 +204,18 @@ object DriveCard {
         }
     }
 
-    /**
-     * Pure: where the power line ends, -1 (full regeneration) to 1 (full power). The square root gives
-     * the 5 to 30 kW of ordinary driving most of the line; on a straight scale they would be a sliver.
-     */
-    fun powerFraction(watts: Double): Float {
-        val full = if (watts >= 0) POWER_FULL_W else REGEN_FULL_W
-        return (sign(watts) * sqrt((abs(watts) / full).coerceAtMost(1.0))).toFloat()
+    /** Pure: the battery as the card shows it, to the tenth the car's 10 Wh steps resolve. */
+    internal fun pctText(pct: Double): String = "%.1f%%".format(Locale.US, pct.coerceIn(0.0, 100.0))
+
+    /** Pure: the range as the card shows it, in whole miles (km); empty with none. */
+    internal fun rangeText(m: Double?, metric: Boolean): String {
+        m ?: return ""
+        val unit = if (metric) 1000.0 else wasidremin.gmccpa.telemetry.TripStats.M_PER_MILE
+        return "≈ ${(m / unit).roundToInt()} ${if (metric) "km" else "mi"}"
     }
 
-    internal fun kwText(watts: Double): String {
-        val kw = (watts / 1000.0).roundToInt()
-        return if (kw < 0) "−${-kw} kW" else "$kw kW"
-    }
+    /** Pure: the battery line goes amber under this, as an arrival under it is low. */
+    fun lowBattery(c: Charge): Boolean = c.pct < DriveOutlook.LOW_ARRIVAL_PCT
 
     /** Pure: the line's bottom and top in the figure's unit, with room around what it has to show. */
     fun range(f: Face): Pair<Float, Float> {
@@ -236,11 +237,15 @@ object DriveCard {
         }
     }
 
-    /** The Settings sample, and the bench's other faces. */
-    internal fun sampleFace(name: String?): Face = when (name) {
-        "worse" -> Face(2.6, 3.1, false, 3.2, "Nov", 3.0, samplePts(-10f, -6f, 0f), samplePts(-6f, -0.1f, -0.7f), -6f, false)
-        "first" -> Face(null, null, true, 3.2, "Nov", 3.0, samplePts(-10f, 0f, 0f), emptyList(), 0f, false)
-        else -> Face(3.6, 3.2, false, 3.2, "Nov", 3.1, samplePts(-10f, -6f, 0f), samplePts(-6f, -0.1f, 0.5f), -6f, false)
+    /** The Settings sample, and the bench's other faces; `low` is a nearly empty battery as well. */
+    internal fun sampleFace(name: String?): Face {
+        val mi = wasidremin.gmccpa.telemetry.TripStats.M_PER_MILE
+        val charge = if (name == "low" || name == "short") Charge(8.6, 22 * mi) else Charge(67.4, 212 * mi)
+        return when (name) {
+            "worse" -> Face(2.6, 3.1, false, 3.2, "Nov", 3.0, samplePts(-10f, -6f, 0f), samplePts(-6f, -0.1f, -0.7f), -6f, false, charge)
+            "first" -> Face(null, null, true, 3.2, "Nov", 3.0, samplePts(-10f, 0f, 0f), emptyList(), 0f, false, charge)
+            else -> Face(3.6, 3.2, false, 3.2, "Nov", 3.1, samplePts(-10f, -6f, 0f), samplePts(-6f, -0.1f, 0.5f), -6f, false, charge)
+        }
     }
 
     internal fun sampleArrival(name: String?): Arrival = when (name) {
@@ -336,8 +341,10 @@ object DriveCard {
         val tz = java.util.TimeZone.getDefault().getOffset(nowMs) / 60_000
         val month = h?.let { DriveOutlook.average(it.drives, DriveOutlook.monthStart(nowMs, tz)) }
         val label = java.text.SimpleDateFormat("MMM", Locale.getDefault()).format(java.util.Date(nowMs))
+        val range = DriveOutlook.range(DriveOutlook.Input(live.drive, battery, cap, live.tempC, live.speedMps), h)
+        val charge = if (battery != null && cap != null && cap > 1000.0) Charge(battery / cap * 100.0, range?.m) else null
         val f = face(live.marks, live.tail, month, h?.let { DriveOutlook.average(it.drives) }, label, live.metric,
-            ClusterLayout.driveSmoothing.units)
+            ClusterLayout.driveSmoothing.units, charge)
         if (f == null) { loggedUnits = 0; return null }
         // Once per whole mile (km) completed: the figures the card is showing, numbers only.
         val unitM = if (live.metric) 1000.0 else wasidremin.gmccpa.telemetry.TripStats.M_PER_MILE
@@ -346,7 +353,10 @@ object DriveCard {
             loggedUnits = units
             log.i("drive card: last ${f.unitWord} ${figure(f.last)} ${f.rate}, ${if (f.recentIsSoFar) "so far" else "10 ${f.unitWord}"} " +
                 "${figure(f.recent)}, ${f.monthLabel} ${figure(f.month)}, all ${figure(f.lifetime)}, now " +
-                (live.powerW?.let { kwText(it) } ?: "no power figure") + ", line ${f.past.size}+${f.line.size} points")
+                (live.powerW?.let { "${(it / 1000.0).roundToInt()} kW" } ?: "no power figure") + ", line ${f.past.size}+${f.line.size} points")
+            log.i("drive card: battery ${charge?.let { "%.1f".format(Locale.US, it.pct) } ?: "-"}%, range " +
+                "${range?.m?.roundToInt() ?: "-"} m at ${range?.whPerKm?.roundToInt() ?: "-"} Wh/km" +
+                "${if (h?.rangeBasis == null) " (bare model)" else ""}, car's ${live.carRangeM?.roundToInt() ?: "-"} m")
         }
         return f
     }
@@ -394,8 +404,6 @@ object DriveCard {
         // The car's reading, and what is drawn of it: eased every frame toward the reading.
         private var powerW: Double? = null
         private var speedMps = 0.0
-        private var metric = false
-        private var shownW = 0f
         private var figureW = 0f
         private var figureV = 0f
         /** This frame draws the Settings sample, not the car. */
@@ -435,10 +443,10 @@ object DriveCard {
             val nextW = live?.powerW?.takeIf { f != null }
             if (nextW != null && powerW == null) {
                 // The first reading after none: start from it, not from a sweep up from zero.
-                shownW = nextW.toFloat(); figureW = shownW; figureV = (speed ?: 0.0).toFloat()
+                figureW = nextW.toFloat(); figureV = (speed ?: 0.0).toFloat()
             }
             val changed = nextW != powerW || (speed ?: 0.0) != speedMps
-            powerW = nextW; speedMps = speed ?: 0.0; metric = live?.metric ?: false
+            powerW = nextW; speedMps = speed ?: 0.0
             val wasHidden = mode == Mode.HIDDEN && !preview
             if (nextMode != mode || f != face || showPreview != preview || night != CarNight.night || nextDocked != docked ||
                 arr != shownArrival || changed) {
@@ -466,12 +474,11 @@ object DriveCard {
             val dt = (now - lastFrame).coerceIn(0, 100).toFloat()
             lastFrame = now
             frameMs = dt
-            if (sample) { shownW = 18_000f; figureW = shownW; figureV = 24.6f; return false }
+            if (sample) { figureW = 18_000f; figureV = 24.6f; return false }
             val target = (powerW ?: 0.0).toFloat()
-            shownW += (target - shownW) * (1 - exp(-dt / POWER_EASE_MS))
             figureW += (target - figureW) * (1 - exp(-dt / FIGURE_EASE_MS))
             figureV += (speedMps.toFloat() - figureV) * (1 - exp(-dt / FIGURE_EASE_MS))
-            return abs(target - shownW) > 120f || abs(target - figureW) > 120f || abs(speedMps.toFloat() - figureV) > 0.05f
+            return abs(target - figureW) > 120f || abs(speedMps.toFloat() - figureV) > 0.05f
         }
 
         /** The Settings sample's figure for now: where its own line ends. */
@@ -536,7 +543,8 @@ object DriveCard {
                 canvas.drawText(f.rate, left + chip * 0.32f, top + chip * 0.75f, plain)
                 val lx = left + chip * 0.30f + maxOf(bold.measureText(figureText), chip * 0.72f) + chip * 0.16f
                 drawLine(canvas, f, lx, top + chip * 0.22f, left + chipW - chip * 0.40f - lx, chip * 0.42f, pal, ink, a, mini = true)
-                drawPower(canvas, left + chip * 0.43f, top + chip * 0.875f, chipW - chip * 0.86f, chip * 0.035f, pal, a, label = false)
+                drawCharge(canvas, f, left + chip * 0.43f, top + chip * 0.875f, chipW - chip * 0.86f, chip * 0.035f, pal, a,
+                    bright = night, label = false)
             } else {
                 val a = (t - 0.5f) * 2f
                 val x0 = left + h * 0.16f
@@ -554,7 +562,8 @@ object DriveCard {
                 }
                 val gx = left + h * 0.89f
                 drawLine(canvas, f, gx, top + h * 0.155f, left + cw - h * 0.17f - gx, h * 0.60f, pal, ink, a, mini = false)
-                drawPower(canvas, x0, top + h * 0.918f, cw - h * 0.32f, h * 0.018f, pal, a, label = true, textSize = h * 0.082f)
+                drawCharge(canvas, f, x0, top + h * 0.91f, cw - h * 0.32f, h * 0.018f, pal, a, bright = night, label = true,
+                    textSize = h * 0.092f)
             }
             if (arr != null) {
                 val tabTop = if (top + ch + h * 0.36f <= height) top + ch + h * 0.06f else top - h * 0.36f
@@ -585,13 +594,13 @@ object DriveCard {
             val gx = x0 + maxOf(bold.measureText(figureText), h * 0.72f) + h * 0.16f
             val right = b.left + b.width - h * 0.14f
             drawLine(canvas, f, gx, y0 + h * 0.10f, right - gx, h * 0.62f, pal, ink, 1f, mini = false)
-            drawPower(canvas, x0, y0 + h * 0.90f, right - x0, h * 0.022f, pal, 1f, label = true, labelColor = ClusterLayout.GAUGE_UNIT,
+            drawCharge(canvas, f, x0, y0 + h * 0.90f, right - x0, h * 0.022f, pal, 1f, bright = true, label = true,
                 textSize = h * 0.095f)
             if (arr != null) CardParts.arrival(canvas, arr, b.left + h * 0.04f, y0 + h * 1.03f, b.width, h, pal, onPanel = true, night = true)
         }
 
         // -----------------------------------------------------------------------------------------
-        // The line and the power line
+        // The line and the battery line
         // -----------------------------------------------------------------------------------------
 
         /** [pts] as a curve through the midpoints of its neighbours, so no corner shows at a point. */
@@ -696,30 +705,37 @@ object DriveCard {
         }
 
         /**
-         * The power line from [x] across [w] at [y]: a track, a tick at zero three tenths along, and
-         * the power from the tick, right in the text colour or left in green, with the kW over its
-         * right end when [label]. Before [LivePower] has a figure it is the track and tick alone.
+         * The battery line from [x] across [w] at [y]: with [label], the percentage at its left and the
+         * range at its right, the bar between; without, the bar alone. The bar is the track filled to
+         * the battery, amber when it is low ([lowBattery]). With no reading, the track alone.
          */
-        private fun drawPower(canvas: Canvas, x: Float, y: Float, w: Float, weight: Float, pal: ClusterLayout.Palette, alpha: Float,
-                              label: Boolean, labelColor: Int = pal.dim, textSize: Float = 0f) {
+        private fun drawCharge(canvas: Canvas, f: Face, x: Float, y: Float, w: Float, weight: Float, pal: ClusterLayout.Palette,
+                               alpha: Float, bright: Boolean, label: Boolean, textSize: Float = 0f) {
             if (w <= 0f) return
-            val zero = x + w * 0.30f
+            val c = f.charge
+            val ink = if (c != null && lowBattery(c)) toneColor(Tone.WARN, pal, bright) else pal.text
+            var bx = x
+            var bw = w
+            if (label && c != null) {
+                val gap = textSize * 0.6f
+                val base = y + textSize * 0.36f
+                val pct = pctText(c.pct)
+                plain.color = withAlpha(ink, alpha); plain.textSize = textSize
+                canvas.drawText(pct, x, base, plain)
+                val pw = plain.measureText(pct) + gap
+                val range = rangeText(c.rangeM, f.metric)
+                bold.color = withAlpha(pal.text, alpha); bold.textSize = textSize * 1.3f
+                val rw = if (range.isEmpty()) 0f else bold.measureText(range) + gap
+                if (range.isNotEmpty()) canvas.drawText(range, x + w - bold.measureText(range), y + bold.textSize * 0.36f, bold)
+                bx = x + pw; bw = w - pw - rw
+            }
+            if (bw <= 0f) return
             stroke.strokeWidth = weight
             stroke.color = withAlpha(pal.track, alpha)
-            canvas.drawLine(x, y, x + w, y, stroke)
-            val watts = if (powerW != null || sampling) shownW.toDouble() else null
-            if (watts != null) {
-                val fr = powerFraction(watts)
-                val end = if (fr >= 0) zero + (x + w - zero) * fr else zero + (zero - x) * fr
-                stroke.color = withAlpha(if (fr >= 0) pal.text else ClusterLayout.GREEN_NIGHT, alpha)
-                canvas.drawLine(zero, y, end, y, stroke)
-            }
-            stroke.color = withAlpha(pal.dim, alpha); stroke.strokeWidth = weight * 0.5f
-            canvas.drawLine(zero, y - weight * 1.7f, zero, y + weight * 1.7f, stroke)
-            if (label && watts != null) {
-                plain.color = withAlpha(labelColor, alpha); plain.textSize = textSize
-                val text = kwText(watts)
-                canvas.drawText(text, x + w - plain.measureText(text), y - weight * 2.4f, plain)
+            canvas.drawLine(bx, y, bx + bw, y, stroke)
+            if (c != null && c.pct > 0.0) {
+                stroke.color = withAlpha(ink, alpha)
+                canvas.drawLine(bx, y, bx + bw * (c.pct / 100.0).coerceIn(0.0, 1.0).toFloat(), y, stroke)
             }
         }
     }

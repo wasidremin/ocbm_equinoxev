@@ -699,7 +699,7 @@ positions), against the battery's own figure over fixed windows:
 
 Over 10 s windows the shipped estimate is off by a median 3.6 kW against the battery's own ±3.6 kW
 quantisation. Shifting the model later by 1 to 6 s only made the fit worse, so the battery reading is
-not late. The card eases the figure toward the estimate over about 1.6 s and the power line over 0.35 s.
+not late. The card eases the figure toward the estimate over about 1.6 s.
 
 *The line's averaging (2026-11-16).* Half a mile around each point read as spiky on the car, so Settings ▸ Cluster ▸ Drive line smoothing offers ½, 1, 2 and 3 miles (km in metric), default 1.
 
@@ -716,8 +716,10 @@ the line of the last 10 miles (`RollingEfficiency.line`: the energy over half a 
 smoothed twice on Wh/km, not on its inverse, so coasting does not spike it), the drive before in grey
 filling the span with a ring where this drive began (`RollingEfficiency.trace`; the recorder keeps the
 last 17 km of finished drives as `tail` in its checkpoint, so it survives the head unit being killed), a
-dashed usual, a dot at now, and the power line with its kW. Folded it is a pill with the figure, the last
-three miles and the power line. Docked in the bottom-right panel it takes the gauges' look and carries the
+dashed usual, a dot at now, and along the bottom the battery line: the battery to a tenth of a percent
+and the card's own range (2026-12-01, `DriveOutlook.range`, T40 in `docs/ops/08_FUTURE_TASKS.md`; it
+replaced a power line with its kW, which repeated GM's gauge). Folded it is a pill with the figure, the
+last three miles and a thin battery bar. Docked in the bottom-right panel it takes the gauges' look and carries the
 battery on arrival, which otherwise rides this app's turn card, or this card's tab when the turn card is
 Apple's or off (`CardParts.arrival`). **Verified:** 546 JVM tests (`LivePowerTest`, the line and tail in
 `RollingEfficiencyTest`, `DriveCardTest`, the recorder's checkpoint in `TripLogTest`) and the emulator's

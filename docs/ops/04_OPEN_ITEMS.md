@@ -93,6 +93,11 @@ own log line counted; the closed ones are listed at the end of this section with
   been checked anywhere yet. Seen in the car 2026-11-29 and 11-30 (shown, closed after 30 s and on
   leaving Park). Since Play 275 (2026-11-30): after a short stop that showed it (the school drop-off),
   the final Park a mile or more on shows it again for the whole drive.
+- **The drive card's own range and battery (T40, built 2026-12-01, not yet published).** On a drive,
+  the card's bottom row shows the battery to a tenth of a percent and "≈ N mi". Compare the percentage
+  once with the car's own (the app's is the energy over 84.59 kWh). Once a mile the log says
+  `drive card: battery P%, range N m at R Wh/km, car's M m`; over a few cold drives, the card's range
+  should fall about a mile per mile driven where the car's wanders (0.65 to 1.52 in October).
 
 - **Connection state, log hand-off and lyrics with no artist (2026-11-27, Play 274).** In
   the car, off Wi-Fi: Settings ▸ Advanced's data row starts "No connection now", and Upload logs says

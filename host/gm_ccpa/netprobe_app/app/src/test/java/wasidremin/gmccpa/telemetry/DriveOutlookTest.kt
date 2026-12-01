@@ -162,4 +162,51 @@ class DriveOutlookTest {
         val firstAt1am = java.time.Instant.parse("2026-11-01T04:30:00Z").toEpochMilli()
         assertEquals(java.time.Instant.parse("2026-10-01T05:00:00Z").toEpochMilli(), DriveOutlook.monthStart(firstAt1am, -300))
     }
+
+    @Test fun theRangeIsTheBatteryOverWhatTheLogUsedAtItsOwnTemperature() {
+        val log = (1..6).map { drive(it * day, 30.0, 20.0, 1.1, tempC = 18.0) }
+        val h = DriveOutlook.History(log)
+        val usual = log.sumOf { it.netWh } / log.sumOf { it.distM / 1000 }
+        assertEquals(usual, h.rangeBasis!!.whPerKm, 1e-9)
+        val r = DriveOutlook.range(DriveOutlook.Input(null, 50_000.0, 85_000.0, 18.0), h)!!
+        assertEquals(usual, r.whPerKm, 1e-9)
+        assertEquals(50_000.0 / usual * 1000, r.m, 1e-6)
+    }
+
+    @Test fun aColderOrWarmerDayThanTheLogMovesTheRateByTheColdTerm() {
+        val h = DriveOutlook.History((1..6).map { drive(it * day, 30.0, 20.0, 1.0, tempC = 8.0) })
+        val usual = h.rangeBasis!!.whPerKm
+        fun at(t: Double?) = DriveOutlook.range(DriveOutlook.Input(null, 50_000.0, 85_000.0, t), h)!!.whPerKm
+        assertEquals(usual, at(8.0), 1e-9)
+        assertEquals(usual + 10 * DriveOutlook.COLD_WH_KM_PER_C, at(-2.0), 1e-9)
+        // Back to mild the cold the log paid for comes off; warmer than mild takes off no more.
+        assertEquals(usual - 10 * DriveOutlook.COLD_WH_KM_PER_C, at(18.0), 1e-9)
+        assertEquals(at(18.0), at(28.0), 1e-9)
+        // With no temperature the log's own rate stands.
+        assertEquals(usual, at(null), 1e-9)
+    }
+
+    @Test fun theRangeUsesTheNewestDrivesAndTheBareModelWithTooFew() {
+        val old = (1..10).map { drive(it * day, 50.0, 20.0, 1.5) }
+        val recent = (11..40).map { drive(it * day, 50.0, 20.0, 1.0) }
+        val b = DriveOutlook.rangeBasis(old + recent)!!
+        assertEquals(DriveOutlook.RANGE_LOG_M, b.distM, 1e-6)
+        assertEquals(recent.sumOf { it.netWh } / recent.sumOf { it.distM / 1000 }, b.whPerKm, 1e-9)
+        // Under 50 km logged: the bare model, a mixed drive with its warm-up spread over a typical one.
+        val few = DriveOutlook.History(listOf(drive(day, 40.0, 20.0, 1.0)))
+        assertNull(few.rangeBasis)
+        val r = DriveOutlook.range(DriveOutlook.Input(null, 50_000.0, 85_000.0, 10.0), few)!!
+        assertEquals(DriveOutlook.cruise(DriveOutlook.DEFAULT_SPEED_MPS, 10.0) + DriveOutlook.WARMUP_WH / 15.0, r.whPerKm, 1e-9)
+        assertNull(DriveOutlook.range(DriveOutlook.Input(null, null, 85_000.0, 10.0), few))
+    }
+
+    @Test fun midDriveABadDayShortensTheRangeOnlySlowlyAndTheMotionIsCredited() {
+        val h = DriveOutlook.History((1..6).map { drive(it * day, 30.0, 20.0, 1.0) })
+        val usual = h.rangeBasis!!.whPerKm
+        val bad = drive(9 * day, 103.0, 20.0, 1.4, open = true, speedNow = 20.0)
+        val r = DriveOutlook.range(DriveOutlook.Input(bad, 50_000.0, 85_000.0, 18.0, speedMps = 20.0), h)!!
+        // 100 km past the warm-up the drive so far counts a quarter: 1.4 against the usual 1.0.
+        assertEquals(usual * (0.75 + 0.25 * 1.4), r.whPerKm, 1e-6)
+        assertEquals((50_000.0 + DriveOutlook.REGEN * DriveOutlook.kineticWh(20.0)) / r.whPerKm * 1000, r.m, 1e-6)
+    }
 }
