@@ -3,31 +3,41 @@ package wasidremin.gmccpa.sound
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.exp
+import kotlin.math.log10
 import kotlin.math.max
 import kotlin.math.pow
 import kotlin.math.roundToInt
-import kotlin.math.sign
 import kotlin.math.sin
 import kotlin.math.sqrt
-import kotlin.math.tanh
 
 /**
- * Ten octave peaks (T37's equalizer), then a bass shelf and a treble shelf over CarPlay's media PCM (16-bit little-endian, interleaved), shaped in
- * the app before the car's amplifier: T36 (loudness by speed) sets the shelves, T37 (the equalizer) the
- * peaks (RBJ peaking, Q 1.41, about an octave wide; a band above 0.45 of the sample rate is left out). Pure: no Android, so the response is tested on the JVM with sine waves.
+ * A volume lift, ten octave peaks (T37's equalizer), then a bass shelf and a treble shelf over CarPlay's
+ * media PCM (16-bit little-endian, interleaved), shaped in the app before the car's amplifier: T36
+ * (loudness by speed) sets the volume and the shelves, T37 (the equalizer) the peaks (RBJ peaking, Q 1.41,
+ * about an octave wide; a band above 0.45 of the sample rate is left out). Pure: no Android, so the
+ * response is tested on the JVM with sine waves.
  *
  * Filters are the RBJ Audio EQ Cookbook shelves (slope 1), one state per channel, recomputed only when a
- * gain moves by more than [RECOMPUTE_DB]. Boosting can push a mastered track past full scale, so the input
- * is lowered by half the largest boost ([preGainDb]) and the output goes through a soft knee above
- * [KNEE] of full scale instead of wrapping or hard-clipping. With every gain under [BYPASS_DB] the bytes
- * pass untouched.
+ * gain moves by more than [RECOMPUTE_DB]. The equalizer's boosts are paid for by lowering the input by
+ * half the largest ([preGainDb]). The speed's lift is not: until 2026-12-01 its shelves were too, which
+ * cut the middle as much as it raised the ends, and the owner could not hear it working. A lifted
+ * mastered track passes full scale, so the output goes through a peak limiter ([CEILING], instant
+ * attack, [RELEASE_S] release, one gain for all channels so the stereo picture holds) instead of
+ * wrapping or clipping. With every gain under [BYPASS_DB] the bytes pass untouched.
  */
 class ToneShaper(private val sampleRate: Int, private val channels: Int) {
     private val low = Shelf(LOW_HZ, high = false)
     private val high = Shelf(HIGH_HZ, high = true)
     private var lowDb = 0.0
     private var highDb = 0.0
+    private var liftDb = 0.0
     private var pre = 1.0
+    /** The limiter's gain now, and the least it has been since [takeReductionDb]. */
+    private var limit = 1.0
+    private var leastLimit = 1.0
+    private val release = 1.0 - exp(-1.0 / (RELEASE_S * sampleRate))
+    private val frame = DoubleArray(channels)
     private val peaks = BANDS_HZ.map { hz -> Peak(hz) }
     private val bandDb = DoubleArray(BANDS_HZ.size)
     private var bandsRef: DoubleArray? = null
@@ -35,11 +45,20 @@ class ToneShaper(private val sampleRate: Int, private val channels: Int) {
     val bassDb: Double get() = lowDb
     val trebleDb: Double get() = highDb
 
-    fun setGains(bassDb: Double, trebleDb: Double) {
-        if (abs(bassDb - lowDb) < RECOMPUTE_DB && abs(trebleDb - highDb) < RECOMPUTE_DB) return
-        lowDb = bassDb; highDb = trebleDb
+    val volumeDb: Double get() = liftDb
+
+    fun setGains(volumeDb: Double, bassDb: Double, trebleDb: Double) {
+        if (abs(volumeDb - liftDb) < RECOMPUTE_DB && abs(bassDb - lowDb) < RECOMPUTE_DB && abs(trebleDb - highDb) < RECOMPUTE_DB) return
+        liftDb = volumeDb; lowDb = bassDb; highDb = trebleDb
         low.design(bassDb); high.design(trebleDb)
         updatePre()
+    }
+
+    /** The most the limiter has turned the sound down since the last call, in dB (0 or below). */
+    fun takeReductionDb(): Double {
+        val db = 20.0 * log10(leastLimit)
+        leastLimit = limit
+        return db
     }
 
     /** The equalizer's ten gains, in [BANDS_HZ] order. A new array per change: the same one is skipped. */
@@ -54,24 +73,32 @@ class ToneShaper(private val sampleRate: Int, private val channels: Int) {
     }
 
     private fun updatePre() {
-        pre = 10.0.pow(preGainDb(lowDb, highDb, bandDb.maxOrNull() ?: 0.0) / 20.0)
+        pre = 10.0.pow((liftDb + preGainDb(bandDb.maxOrNull() ?: 0.0)) / 20.0)
     }
 
     /** In place over [len] bytes of [pcm]. */
     fun process(pcm: ByteArray, len: Int) {
         val shelves = abs(lowDb) >= BYPASS_DB || abs(highDb) >= BYPASS_DB
         val live = peaks.filter { it.active }
-        if (!shelves && live.isEmpty()) return
+        if (!shelves && live.isEmpty() && abs(liftDb) < BYPASS_DB) return
         val frames = len / (2 * channels)
         var i = 0
         for (f in 0 until frames) {
+            var peak = 0.0
             for (ch in 0 until channels) {
-                val s = ((pcm[i + 1].toInt() shl 8) or (pcm[i].toInt() and 0xFF)).toShort()
+                val o = i + ch * 2
+                val s = ((pcm[o + 1].toInt() shl 8) or (pcm[o].toInt() and 0xFF)).toShort()
                 var y = s / 32768.0 * pre
                 for (p in live) y = p.step(ch, y)
                 y = low.step(ch, y)
                 y = high.step(ch, y)
-                val out = (softClip(y) * 32767.0).roundToInt().coerceIn(-32768, 32767)
+                frame[ch] = y
+                peak = max(peak, abs(y))
+            }
+            limit = limitStep(limit, peak, release)
+            if (limit < leastLimit) leastLimit = limit
+            for (ch in 0 until channels) {
+                val out = (frame[ch] * limit * 32767.0).roundToInt().coerceIn(-32768, 32767)
                 pcm[i] = (out and 0xFF).toByte()
                 pcm[i + 1] = ((out shr 8) and 0xFF).toByte()
                 i += 2
@@ -142,17 +169,21 @@ class ToneShaper(private val sampleRate: Int, private val channels: Int) {
         const val HIGH_HZ = 5000.0
         const val BYPASS_DB = 0.05
         const val RECOMPUTE_DB = 0.05
-        const val KNEE = 0.9
+        /** The loudest a sample leaves the limiter: a little under full scale, so rounding never wraps. */
+        const val CEILING = 0.97
+        /** The limiter comes back up by 63% of the way in this long: long enough not to flutter on a bass note. */
+        const val RELEASE_S = 0.2
 
-        /** Pure: the level change ahead of the filters, half the largest boost they can stack (never a lift). */
-        fun preGainDb(bassDb: Double, trebleDb: Double, bandDb: Double = 0.0): Double =
-            -0.5 * (max(0.0, max(bassDb, trebleDb)) + max(0.0, bandDb))
+        /** Pure: the level change ahead of the filters for the equalizer's largest boost: half of it, never a lift. */
+        fun preGainDb(bandDb: Double): Double = -0.5 * max(0.0, bandDb)
 
-        /** Pure: unchanged up to [KNEE], then a smooth bend that never reaches full scale. */
-        fun softClip(y: Double): Double {
-            val m = abs(y)
-            if (m <= KNEE) return y
-            return sign(y) * (KNEE + (1.0 - KNEE) * tanh((m - KNEE) / (1.0 - KNEE)))
+        /**
+         * Pure: the limiter's gain for the next frame, from [gain] and the frame's [peak]: back toward
+         * 1 by [release] of the way, then down at once as far as the peak needs to stay at [CEILING].
+         */
+        fun limitStep(gain: Double, peak: Double, release: Double): Double {
+            val g = gain + (1.0 - gain) * release
+            return if (peak * g > CEILING) CEILING / peak else g
         }
     }
 }

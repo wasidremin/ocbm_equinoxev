@@ -112,11 +112,13 @@ own log line counted; the closed ones are listed at the end of this section with
   adapter's `MGMT_INFO` is now wrapped at commas (`logging/LogWrap.kt`): the next upload's `"devices"`
   lines should carry only `<REDACTED:MAC_ADDRESS:…>`.
 
-- **Loudness by speed (T36, 2026-11-26, Play 272).** On by default (Gentle). In the car: on a
-  highway stretch the log shows `loudness by speed (gentle): … bass +4.0 dB, treble +2.5 dB`, rising from
-  40 km/h and falling as the car slows, and the owner hears the music hold up without the volume knob.
-  Listen for distortion on loud tracks at Strong, and watch for `framesDropped`/underrun lines rising (the
-  shaping runs on the audio thread).
+- **Loudness by speed (T36, 2026-11-26, Play 272; ten steps 2026-12-01, not yet published).** On by
+  default (step 3; a phone that had Gentle reads 3, Strong 6). In the car: at motorway speed press + or −
+  in Settings ▸ Screen & Sound until the music sits right; each press is heard at once and logs
+  `loudness by speed (<step>): … volume +v dB, … limiter -x dB`. Then check the same step at 40 to 60 mph
+  (half to two thirds of the lift) and in town (none). Listen for pumping on loud tracks at high steps (a
+  limiter figure below about -6 dB means it is working hard), and watch for `framesDropped`/underrun lines
+  rising (the shaping runs on the audio thread).
 
 - **The equalizer (T37, 2026-11-26, Play 272).** Settings ▸ Screen & Sound ▸ Sound: presets any
   time, the bands dragged in Park. In the car: a preset logs `equalizer: <preset> [+x …]` and changes the

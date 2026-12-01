@@ -419,19 +419,25 @@ old formula described.** Duck **only** the media track. What actually runs:
 ### Media shaping: loudness by speed (T36, 2026-11-26)
 
 The media sink shapes its own PCM before the `AudioTrack` (`sound/ToneShaper`, called from
-`AacPlayer.feed`): a bass shelf at 120 Hz and a treble shelf at 5 kHz (RBJ cookbook, slope 1, per
-channel), the input lowered by half the larger boost and the output bent by a soft knee above 0.9 of full
-scale. `sound/SpeedLoudness` sets the two gains from the car's `PERF_VEHICLE_SPEED` (read once a second;
-stale after 5 s counts as stopped): nothing to 40 km/h, rising linearly to the full lift at 110 km/h
-(Gentle +4 / +2.5 dB, Strong +7 / +4 dB), gliding at most 0.5 dB a second. With no lift the bytes pass
-untouched. Only media: the voice sinks (calls, Siri, prompts) are `VoiceRouter`'s and are not shaped.
+`AacPlayer.feed`): a volume lift, a bass shelf at 120 Hz and a treble shelf at 5 kHz (RBJ cookbook,
+slope 1, per channel), then a peak limiter (one gain for both channels, down at once to keep a sample
+under 0.97 of full scale, back up with a 0.2 s release) where until 2026-12-01 a soft knee bent each
+sample. `sound/SpeedLoudness` sets the three gains from the car's `PERF_VEHICLE_SPEED` (read once a
+second; stale after 5 s counts as stopped): nothing to 40 km/h, rising linearly to the full lift at
+100 km/h, which is 1 dB of volume, 0.3 dB more bass and 0.2 dB more treble for each of ten steps. A change
+of speed glides at most 1 dB a second; a change of the step is heard at once, so two steps can be compared
+at speed. **Corrected 2026-12-01:** the first version (2026-11-26) lifted only the shelves and paid for
+them by lowering the input by half the larger boost, so the middle fell as the ends rose; its Gentle and
+Strong were hard to hear at all (the owner: "I don't know if the speed sensitive volume is working").
+The speed's lift is now not paid for ahead of the filters: the limiter takes the peaks, and the log line
+says how far (`limiter -x dB`). With no lift the bytes pass untouched. Only media: the voice sinks (calls, Siri, prompts) are `VoiceRouter`'s and are not shaped.
 Done in the app's own code rather than with `android.media.audiofx`, so it does not depend on GM's audio
 HAL honouring effects on a session, and it is tested on the JVM with sine waves (`ToneShaperTest`).
 
 **The equalizer (T37, 2026-11-26)** is ten RBJ peaking filters (Q 1.41, octave centres 31 Hz to 16 kHz,
 ±12 dB) in the same `ToneShaper`, ahead of T36's shelves; `sound/Equalizer` holds the preset or Custom
 curve and hands the audio thread a new array on each change (the shaper redesigns a band only when its
-gain moved). The pre-gain is half the largest stackable boost (shelf plus the largest band); a band above
+gain moved). The pre-gain is half the largest band's boost (2026-12-01: no longer the shelves'); a band above
 0.45 of the sample rate is left out. Measured on the JVM (`EqualizerTest`): a band lifts its own octave by
 its gain within 0.3 dB and leaves two octaves away unchanged.
 

@@ -653,13 +653,11 @@ class LauncherUi(private val act: Activity) {
             },
         )
         val loud = wasidremin.gmccpa.sound.SpeedLoudness
-        val loudLevels = wasidremin.gmccpa.sound.SpeedLoudness.Level.values().toList()
         val loudRow = EqRow(
             act, "Loudness by speed",
-            "Lifts the bass and treble of music as the car goes faster, so road noise does not bury them. Calls, Siri and directions are not changed. Kept for each iPhone.",
-            trailing = EqSegmented(act, loudLevels.map { it.label }, loudLevels.indexOf(loud.level)) { i ->
-                loud.setLevel(act, loudLevels[i])
-            },
+            "Turns music up as the car goes faster, the bass and treble a little more, all of it from 62 mph. " +
+                "Each step is about 1 dB more at speed; a change is heard at once. Calls, Siri and directions are not changed. Kept for each iPhone.",
+            trailing = EqStepper(act, 0, loud.MAX_STEP, loud.level, loud::label) { step -> loud.setLevel(act, step) },
         )
         val eq = wasidremin.gmccpa.sound.Equalizer
         val presets = wasidremin.gmccpa.sound.Equalizer.Preset.values().toList()

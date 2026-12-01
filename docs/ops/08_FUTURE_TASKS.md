@@ -34,7 +34,7 @@ Adapter firmware installs it (T20); before that, or for the boot path, a bench i
 | T31 Mileage log | New 2026-11-14, not started; also needs the server |
 | T32 Context docking | New 2026-11-14, not started |
 | T33 Remove the Silverado hotspot mode | Done in code 2026-11-26 (about 7,000 lines, the app's native library with them); unit tests; not yet driven. The app's older documents still describe the mode |
-| T36 Loudness by speed | Built 2026-11-26 (Screen & Sound ▸ Sound, default Gentle); unit tests only, not yet heard in the car |
+| T36 Loudness by speed | Built 2026-11-26; reworked 2026-12-01 to ten steps that raise the volume (default 3); unit tests and the emulator's drawing, not yet heard in the car |
 | T37 Equalizer | Built 2026-11-26 (Screen & Sound ▸ Sound, default Flat); unit tests and the emulator's drawing, not yet heard in the car |
 | T38 Turn alert on the driver display | New 2026-11-26, not started |
 | T39 Settings per iPhone | Built 2026-11-26 (the sound, the media pane, the screen layout); unit tests; not yet in the car |
@@ -1641,6 +1641,24 @@ The log says `loudness by speed (<level>): <km/h>, bass +x dB, treble +y dB` at 
 no wrap at full scale), `SpeedLoudnessTest`, the app's 641 tests. *Not yet:* heard anywhere: the bench
 plays no CarPlay audio aloud, so the car is the first listen. The CPU cost (two biquads a sample, 96,000
 samples a second) is unmeasured on the head unit.
+
+**Reworked 2026-12-01** (owner: "Instead of 3 settings I would like more, that I can adjust until when
+driving at high speed the volume is right"). The owner could not tell whether it worked: the shelves were
+paid for by lowering everything by half the larger boost, so Gentle at full lift was the middle 2 dB down
+and the bass 2 dB up. Now ten steps on a − / + stepper; each adds 1 dB of volume, 0.3 dB of bass and
+0.2 dB of treble at full lift, which comes at 100 km/h (was 110: the step is then whole at motorway speed).
+The lift is no longer paid for: a peak limiter (`ToneShaper.limitStep`, 0.97 of full scale, 0.2 s
+release) replaces the soft knee. A change of the step is heard at once; a change of speed glides at 1 dB
+a second (was 0.5, too slow to follow ten dB down while braking). The stored key is the same and Off,
+Gentle and Strong read as 0, 3 and 6, so each phone's kept setting carries over. The log says
+`loudness by speed (<step>): <km/h>, volume +v dB, bass +b dB, treble +t dB, limiter -x dB` at each 1 dB
+of volume and at a change of step. *Verified:* `ToneShaperTest` (the volume flat across 60 Hz to 12 kHz,
+the shelves leave the middle alone, a full-scale track lifted 10 dB stays under the ceiling with no wrap,
+a quiet passage after a loud one is lifted whole), `SpeedLoudnessTest` (the steps, the glide, the step
+heard at once, the old levels carried over), `EqualizerTest`, the app's 680 tests; the stepper drawn in
+Settings on the emulator. *Not yet:* the stepper's taps (the emulator's system process restarted at every
+injected tap that day, on any screen), and anything heard. What to listen for: whether the step that is
+right on the motorway is too loud at 40 to 60 mph, and pumping on loud tracks at high steps.
 
 ## T37. Equalizer (raised 2026-11-26)
 

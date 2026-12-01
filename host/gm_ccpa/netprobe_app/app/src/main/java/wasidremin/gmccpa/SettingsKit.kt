@@ -329,6 +329,57 @@ class EqSegmented(
     override fun performClick(): Boolean = super.performClick()
 }
 
+/**
+ * A value from [min] to [max] with a − and a + either side, for a setting tried a step at a time (loudness
+ * by speed, 2026-12-01). [onChange] fires with the new value; the caller persists it.
+ */
+class EqStepper(
+    ctx: Context,
+    private val min: Int,
+    private val max: Int,
+    value: Int,
+    private val label: (Int) -> String,
+    private val onChange: (Int) -> Unit,
+) : LinearLayout(ctx) {
+    var value: Int = value.coerceIn(min, max)
+        private set
+    private val shown: TextView = EqTheme.text(ctx, 22f, EqTheme.TEXT, EqTheme.Weight.MEDIUM).apply {
+        gravity = Gravity.CENTER
+        minWidth = EqTheme.px(88f)
+    }
+    private val minus = button("−", -1)
+    private val plus = button("+", 1)
+
+    init {
+        orientation = HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        addView(minus)
+        addView(shown)
+        addView(plus)
+        show()
+    }
+
+    private fun button(sign: String, by: Int): TextView = EqTheme.text(context, 28f, EqTheme.TEXT, EqTheme.Weight.MEDIUM).apply {
+        text = sign
+        gravity = Gravity.CENTER
+        val size = EqTheme.px(64f)
+        minWidth = size; minHeight = size
+        background = EqTheme.ripple(EqTheme.rounded(0x14FFFFFF, 32f), 32f)
+        isClickable = true
+        contentDescription = if (by < 0) "Less" else "More"
+        setOnClickListener {
+            val next = (value + by).coerceIn(min, max)
+            if (next != value) { value = next; show(); onChange(next) }
+        }
+    }
+
+    private fun show() {
+        shown.text = label(value)
+        minus.alpha = if (value > min) 1f else 0.35f
+        plus.alpha = if (value < max) 1f else 0.35f
+    }
+}
+
 /** On/off switch. [onChange] fires with the new value; the caller persists it. */
 class EqToggle(
     ctx: Context,

@@ -33,7 +33,7 @@ class EqualizerTest {
 
     @Test fun aBandLiftsItsOwnOctaveAndLittleElse() {
         val g = DoubleArray(10).also { it[5] = 6.0 } // 1 kHz
-        val pre = ToneShaper.preGainDb(0.0, 0.0, 6.0) // -3 dB ahead of the filters
+        val pre = ToneShaper.preGainDb(6.0) // -3 dB ahead of the filters
         assertEquals(6.0 + pre, gainDb(1000.0, g), 0.3)
         assertEquals(pre, gainDb(62.0, g), 0.3)
         assertEquals(pre, gainDb(16000.0, g), 0.3)

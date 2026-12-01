@@ -1118,8 +1118,8 @@ class AacPlayer(private val am: android.media.AudioManager? = null) {
                     }
                     val t = track
                     shaper?.let { sh ->
-                        val g = loudness.next()
-                        sh.setGains(g.bassDb, g.trebleDb)
+                        val g = loudness.next(sh.takeReductionDb())
+                        sh.setGains(g.volumeDb, g.bassDb, g.trebleDb)
                         sh.setBands(wasidremin.gmccpa.sound.Equalizer.bands)
                         sh.process(pcm, pcmLen)
                     }

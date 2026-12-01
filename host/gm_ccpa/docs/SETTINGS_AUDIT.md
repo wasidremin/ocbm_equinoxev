@@ -399,6 +399,14 @@ stays (serves Capture Current).
   trick"; on by default so it is heard without a visit to Settings). Lifts music's bass and treble with
   speed (`host/gm_ccpa/docs/13_AUDIO_ROUTING.md`, "Media shaping"). New key; nothing carries over.
 
+## 2026-12-01 deltas (loudness by speed in ten steps; T36)
+
+- **Loudness by speed** (`Ui.kt loudRow`, an `EqStepper` − / +): the same key `sound/speed_loudness`,
+  now `"0"` to `"10"` as text, default `"3"`. The old values read as steps (`SpeedLoudness.fromKey`):
+  `off` 0, `gentle` 3, `strong` 6, so the stored setting and each phone's kept copy (`PhoneProfiles`)
+  carry over without a migration; the next press writes the number. Each step is 1 dB of volume at
+  speed; see `13_AUDIO_ROUTING.md`, "Media shaping".
+
 ## 2026-11-26 deltas (the equalizer; T37)
 
 - **Equalizer** (Screen & Sound ▸ Sound, `Ui.kt presetControl` and `sound/EqualizerView`):
