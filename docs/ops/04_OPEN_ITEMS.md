@@ -94,7 +94,8 @@ own log line counted; the closed ones are listed at the end of this section with
   leaving Park). Since Play 275 (2026-11-30): after a short stop that showed it (the school drop-off),
   the final Park a mile or more on shows it again for the whole drive.
 - **The drive card's own range and battery (T40, built 2026-12-01, Play 276).** On a drive,
-  the card's bottom row shows the battery to a tenth of a percent and "≈ N mi". Compare the percentage
+  the card's row under its line shows a fuel gauge, "N mi" and the battery to a tenth of a percent
+  (gauge since 2026-12-03, not yet published). Compare the percentage
   once with the car's own (the app's is the energy over 84.59 kWh). Once a mile the log says
   `drive card: battery P%, range N m at R Wh/km, car's M m`; over a few cold drives, the card's range
   should fall about a mile per mile driven where the car's wanders (0.65 to 1.52 in October).

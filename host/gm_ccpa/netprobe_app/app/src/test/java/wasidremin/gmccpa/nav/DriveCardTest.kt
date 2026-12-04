@@ -107,14 +107,19 @@ class DriveCardTest {
         assertNull(DriveCard.nowFigure(null, 25.0, false))
     }
 
-    @Test fun theBatteryLineReadsToATenthAndTheRangeInWholeUnits() {
+    @Test fun theGaugeRowReadsTheBatteryToATenthAndTheRangeInWholeUnits() {
         assertEquals("67.4%", DriveCard.pctText(67.43))
         assertEquals("100.0%", DriveCard.pctText(100.2))
         assertEquals("0.0%", DriveCard.pctText(-0.4))
         val mi = wasidremin.gmccpa.telemetry.TripStats.M_PER_MILE
-        assertEquals("≈ 212 mi", DriveCard.rangeText(212.4 * mi, metric = false))
-        assertEquals("≈ 341 km", DriveCard.rangeText(341_400.0, metric = true))
-        assertEquals("", DriveCard.rangeText(null, metric = false))
+        assertEquals("212" to "mi", DriveCard.rangeParts(212.4 * mi, metric = false))
+        assertEquals("341" to "km", DriveCard.rangeParts(341_400.0, metric = true))
+        assertNull(DriveCard.rangeParts(null, metric = false))
+        // The gauge's needle: E at nothing, F at full, nothing past either end.
+        assertEquals(0.674f, DriveCard.needle(DriveCard.Charge(67.4, null)), 1e-4f)
+        assertEquals(0f, DriveCard.needle(null), 0f)
+        assertEquals(1f, DriveCard.needle(DriveCard.Charge(100.3, null)), 0f)
+        assertEquals(0f, DriveCard.needle(DriveCard.Charge(-1.0, null)), 0f)
         // Amber where an arrival would be low.
         assertTrue(DriveCard.lowBattery(DriveCard.Charge(9.9, null)))
         assertFalse(DriveCard.lowBattery(DriveCard.Charge(10.0, null)))

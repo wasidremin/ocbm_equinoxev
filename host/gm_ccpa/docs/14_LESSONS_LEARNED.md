@@ -716,10 +716,11 @@ the line of the last 10 miles (`RollingEfficiency.line`: the energy over half a 
 smoothed twice on Wh/km, not on its inverse, so coasting does not spike it), the drive before in grey
 filling the span with a ring where this drive began (`RollingEfficiency.trace`; the recorder keeps the
 last 17 km of finished drives as `tail` in its checkpoint, so it survives the head unit being killed), a
-dashed usual, a dot at now, and along the bottom the battery line: the battery to a tenth of a percent
-and the card's own range (2026-12-01, `DriveOutlook.range`, T40 in `docs/ops/08_FUTURE_TASKS.md`; it
-replaced a power line with its kW, which repeated GM's gauge). Folded it is a pill with the figure, the
-last three miles and a thin battery bar. Docked in the bottom-right panel it takes the gauges' look and carries the
+dashed usual, a dot at now, and under the line a fuel gauge with the card's own range and the battery to
+a tenth of a percent (2026-12-01, `DriveOutlook.range`, T40 in `docs/ops/08_FUTURE_TASKS.md`; it replaced
+a power line with its kW, which repeated GM's gauge; the first version's thin bar and small text were hard
+to read, and gave way to the gauge on 2026-12-03). Folded it is a pill with the figure, the last three
+miles, the gauge and the range. Docked in the bottom-right panel it takes the gauges' look and carries the
 battery on arrival, which otherwise rides this app's turn card, or this card's tab when the turn card is
 Apple's or off (`CardParts.arrival`). **Verified:** 546 JVM tests (`LivePowerTest`, the line and tail in
 `RollingEfficiencyTest`, `DriveCardTest`, the recorder's checkpoint in `TripLogTest`) and the emulator's

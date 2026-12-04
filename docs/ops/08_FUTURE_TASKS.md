@@ -1721,7 +1721,12 @@ below the reported energy is not known. Two variants built on the model (a typic
 drive's warm-up) missed the log's own average by 5 to 9%, so the rate is the log's, and only the
 temperature is the model's. The log's coldest drive was 3 C: below it the cold term is untested.
 The card's bottom row: the battery to a tenth of a percent, a bar filled to it (amber under 10%), and
-"≈ 212 mi"; a thin bar alone on the folded pill. The power line, its kW and its easing are gone; the NOW
+"≈ 212 mi"; a thin bar alone on the folded pill. *Reworked 2026-12-03* (owner: the bar and its small text
+were hard to read; "an icon similar to a fuel gauge"): under the line now, a fuel gauge (an arc from E to
+F filled to the battery, its needle there; amber under 10%), the range as a bold number about two thirds
+the figure's height with its unit, and the battery to a tenth at the right; the folded pill shows the
+gauge and the range under its shorter line, and the "vs usual" line moved down to the row. Emulator:
+open, folded, docked, day, night and low. The power line, its kW and its easing are gone; the NOW
 figure still comes from `LivePower`. Log, once a mile: `drive card: battery P%, range N m at R Wh/km,
 car's M m`. *Verified:* `DriveOutlookTest` (the log's rate at its temperature, colder and warmer, the
 newest 1,500 km, the bare model, a bad day mid-drive, the motion credited), `DriveCardTest` (the text, the

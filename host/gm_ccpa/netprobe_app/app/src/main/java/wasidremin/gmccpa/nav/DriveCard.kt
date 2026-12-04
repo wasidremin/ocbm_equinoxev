@@ -21,8 +21,10 @@ import java.io.File
 import java.util.Locale
 import java.util.concurrent.Executors
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 /**
  * The drive in progress on the driver display ([ClusterLayout.Slot.DRIVE]): how far a kWh is taking
@@ -207,12 +209,15 @@ object DriveCard {
     /** Pure: the battery as the card shows it, to the tenth the car's 10 Wh steps resolve. */
     internal fun pctText(pct: Double): String = "%.1f%%".format(Locale.US, pct.coerceIn(0.0, 100.0))
 
-    /** Pure: the range as the card shows it, in whole miles (km); empty with none. */
-    internal fun rangeText(m: Double?, metric: Boolean): String {
-        m ?: return ""
+    /** Pure: the range as the card shows it, the whole miles (km) and the unit; null with none. */
+    internal fun rangeParts(m: Double?, metric: Boolean): Pair<String, String>? {
+        m ?: return null
         val unit = if (metric) 1000.0 else wasidremin.gmccpa.telemetry.TripStats.M_PER_MILE
-        return "≈ ${(m / unit).roundToInt()} ${if (metric) "km" else "mi"}"
+        return (m / unit).roundToInt().coerceAtLeast(0).toString() to (if (metric) "km" else "mi")
     }
+
+    /** Pure: where the gauge's needle points, 0 at E (left) to 1 at F (right). */
+    internal fun needle(c: Charge?): Float = ((c?.pct ?: 0.0) / 100.0).coerceIn(0.0, 1.0).toFloat()
 
     /** Pure: the battery line goes amber under this, as an arrival under it is low. */
     fun lowBattery(c: Charge): Boolean = c.pct < DriveOutlook.LOW_ARRIVAL_PCT
@@ -542,9 +547,9 @@ object DriveCard {
                 plain.color = withAlpha(pal.dim, a); plain.textSize = chip * 0.115f
                 canvas.drawText(f.rate, left + chip * 0.32f, top + chip * 0.75f, plain)
                 val lx = left + chip * 0.30f + maxOf(bold.measureText(figureText), chip * 0.72f) + chip * 0.16f
-                drawLine(canvas, f, lx, top + chip * 0.22f, left + chipW - chip * 0.40f - lx, chip * 0.42f, pal, ink, a, mini = true)
-                drawCharge(canvas, f, left + chip * 0.43f, top + chip * 0.875f, chipW - chip * 0.86f, chip * 0.035f, pal, a,
-                    bright = night, label = false)
+                drawLine(canvas, f, lx, top + chip * 0.14f, left + chipW - chip * 0.40f - lx, chip * 0.32f, pal, ink, a, mini = true)
+                drawCharge(canvas, f, lx, top + chip * 0.83f, left + chipW - chip * 0.30f - lx, chip * 0.28f, pal, a,
+                    bright = night, pct = false)
             } else {
                 val a = (t - 0.5f) * 2f
                 val x0 = left + h * 0.16f
@@ -558,12 +563,11 @@ object DriveCard {
                 val vs = vsText(f)
                 if (vs.isNotEmpty()) {
                     bold.color = withAlpha(toneColor(f.tone, pal, night), a); bold.textSize = h * 0.088f
-                    canvas.drawText(vs, x0 + h * 0.01f, top + h * 0.815f, bold)
+                    canvas.drawText(vs, x0 + h * 0.01f, top + h * 0.85f, bold)
                 }
                 val gx = left + h * 0.89f
-                drawLine(canvas, f, gx, top + h * 0.155f, left + cw - h * 0.17f - gx, h * 0.60f, pal, ink, a, mini = false)
-                drawCharge(canvas, f, x0, top + h * 0.91f, cw - h * 0.32f, h * 0.018f, pal, a, bright = night, label = true,
-                    textSize = h * 0.092f)
+                drawLine(canvas, f, gx, top + h * 0.135f, left + cw - h * 0.17f - gx, h * 0.50f, pal, ink, a, mini = false)
+                drawCharge(canvas, f, gx, top + h * 0.85f, left + cw - h * 0.17f - gx, h * 0.19f, pal, a, bright = night, pct = true)
             }
             if (arr != null) {
                 val tabTop = if (top + ch + h * 0.36f <= height) top + ch + h * 0.06f else top - h * 0.36f
@@ -593,9 +597,8 @@ object DriveCard {
             canvas.drawText(f.rate, x0 + h * 0.01f, y0 + h * 0.72f, plain)
             val gx = x0 + maxOf(bold.measureText(figureText), h * 0.72f) + h * 0.16f
             val right = b.left + b.width - h * 0.14f
-            drawLine(canvas, f, gx, y0 + h * 0.10f, right - gx, h * 0.62f, pal, ink, 1f, mini = false)
-            drawCharge(canvas, f, x0, y0 + h * 0.90f, right - x0, h * 0.022f, pal, 1f, bright = true, label = true,
-                textSize = h * 0.095f)
+            drawLine(canvas, f, gx, y0 + h * 0.10f, right - gx, h * 0.50f, pal, ink, 1f, mini = false)
+            drawCharge(canvas, f, gx, y0 + h * 0.85f, right - gx, h * 0.18f, pal, 1f, bright = true, pct = true)
             if (arr != null) CardParts.arrival(canvas, arr, b.left + h * 0.04f, y0 + h * 1.03f, b.width, h, pal, onPanel = true, night = true)
         }
 
@@ -705,38 +708,51 @@ object DriveCard {
         }
 
         /**
-         * The battery line from [x] across [w] at [y]: with [label], the percentage at its left and the
-         * range at its right, the bar between; without, the bar alone. The bar is the track filled to
-         * the battery, amber when it is low ([lowBattery]). With no reading, the track alone.
+         * The range under the line, from [x] across [w] on [baseline]: a fuel gauge (an arc from E at
+         * the left to F at the right, filled to the battery, with its needle there), the range in
+         * [size] with its unit, and with [pct] the battery at the right end. Amber when the battery is
+         * low ([lowBattery]). With no reading, the empty gauge alone.
+         * Owner, 2026-12-03: the thin bar and its small text were hard to read; "an icon similar to a
+         * fuel gauge".
          */
-        private fun drawCharge(canvas: Canvas, f: Face, x: Float, y: Float, w: Float, weight: Float, pal: ClusterLayout.Palette,
-                               alpha: Float, bright: Boolean, label: Boolean, textSize: Float = 0f) {
+        private fun drawCharge(canvas: Canvas, f: Face, x: Float, baseline: Float, w: Float, size: Float,
+                               pal: ClusterLayout.Palette, alpha: Float, bright: Boolean, pct: Boolean) {
             if (w <= 0f) return
             val c = f.charge
             val ink = if (c != null && lowBattery(c)) toneColor(Tone.WARN, pal, bright) else pal.text
-            var bx = x
-            var bw = w
-            if (label && c != null) {
-                val gap = textSize * 0.6f
-                val base = y + textSize * 0.36f
-                val pct = pctText(c.pct)
-                plain.color = withAlpha(ink, alpha); plain.textSize = textSize
-                canvas.drawText(pct, x, base, plain)
-                val pw = plain.measureText(pct) + gap
-                val range = rangeText(c.rangeM, f.metric)
-                bold.color = withAlpha(pal.text, alpha); bold.textSize = textSize * 1.3f
-                val rw = if (range.isEmpty()) 0f else bold.measureText(range) + gap
-                if (range.isNotEmpty()) canvas.drawText(range, x + w - bold.measureText(range), y + bold.textSize * 0.36f, bold)
-                bx = x + pw; bw = w - pw - rw
-            }
-            if (bw <= 0f) return
+            // The arc stands as tall as the digits; its hub sits on the baseline.
+            val radius = size * 0.70f
+            val weight = radius * 0.30f
+            val cx = x + weight / 2f + radius
+            r.set(cx - radius, baseline - radius, cx + radius, baseline + radius)
             stroke.strokeWidth = weight
             stroke.color = withAlpha(pal.track, alpha)
-            canvas.drawLine(bx, y, bx + bw, y, stroke)
-            if (c != null && c.pct > 0.0) {
-                stroke.color = withAlpha(ink, alpha)
-                canvas.drawLine(bx, y, bx + bw * (c.pct / 100.0).coerceIn(0.0, 1.0).toFloat(), y, stroke)
+            canvas.drawArc(r, 180f, 180f, false, stroke)
+            c ?: return
+            val n = needle(c)
+            stroke.color = withAlpha(ink, alpha)
+            if (n > 0f) canvas.drawArc(r, 180f, 180f * n, false, stroke)
+            val angle = Math.toRadians(180.0 + 180.0 * n)
+            val reach = radius * 0.78f
+            stroke.color = withAlpha(pal.text, alpha); stroke.strokeWidth = weight * 0.55f
+            canvas.drawLine(cx, baseline, cx + reach * cos(angle).toFloat(), baseline + reach * sin(angle).toFloat(), stroke)
+            fill.color = withAlpha(pal.text, alpha)
+            canvas.drawCircle(cx, baseline, weight * 0.55f, fill)
+
+            var tx = cx + radius + weight / 2f + size * 0.30f
+            rangeParts(c.rangeM, f.metric)?.let { (number, unit) ->
+                bold.color = withAlpha(pal.text, alpha); bold.textSize = size
+                canvas.drawText(number, tx, baseline, bold)
+                tx += bold.measureText(number) + size * 0.12f
+                plain.color = withAlpha(pal.dim, alpha); plain.textSize = size * 0.55f
+                canvas.drawText(unit, tx, baseline, plain)
+                tx += plain.measureText(unit)
             }
+            if (!pct) return
+            val p = pctText(c.pct)
+            plain.color = withAlpha(if (ink == pal.text) pal.dim else ink, alpha); plain.textSize = size * 0.62f
+            val pw = plain.measureText(p)
+            if (x + w - pw >= tx + size * 0.4f) canvas.drawText(p, x + w - pw, baseline, plain)
         }
     }
 }
