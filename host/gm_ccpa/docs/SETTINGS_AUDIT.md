@@ -452,7 +452,7 @@ stays (serves Capture Current).
   `versionName = AAB_VERSION_NAME env ?: "4.0+…"`.
 - **Doc 14 owns the running record** (its "versionCode is not
   `git rev-list --count`" bullet); read it there instead of trusting a number in
-  this file, which went stale three times. Last copied here: **276
-  `4.0+range-loudness`** (2026-12-01, PUBLISH_OK).
+  this file, which went stale three times. Last copied here: **277
+  `4.0+call-rail-gauge`** (2026-12-03, PUBLISH_OK).
 - Track: `automotive:internal`, status COMPLETED. Publishing only happens via
   `tools/build_aab.sh --publish` (`AAB_VERSION_CODE` env); nothing auto-publishes.
