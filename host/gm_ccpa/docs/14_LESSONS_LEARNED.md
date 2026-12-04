@@ -721,7 +721,7 @@ a tenth of a percent (2026-12-01, `DriveOutlook.range`, T40 in `docs/ops/08_FUTU
 a power line with its kW, which repeated GM's gauge; the first version's thin bar and small text were hard
 to read, and gave way to the gauge on 2026-12-03). Folded it is a pill with the figure, the last three
 miles, the gauge and the range. Docked in the bottom-right panel it takes the gauges' look and carries the
-battery on arrival, which otherwise rides this app's turn card, or this card's tab when the turn card is
+battery on arrival at the right end of the gauge's row (2026-12-04; on a line of its own under the row it left that line empty whenever no route ran, and with no route the percentage now takes the right end, `DriveCard.dockedRow`), which otherwise rides this app's turn card, or this card's tab when the turn card is
 Apple's or off (`CardParts.arrival`). **Verified:** 546 JVM tests (`LivePowerTest`, the line and tail in
 `RollingEfficiencyTest`, `DriveCardTest`, the recorder's checkpoint in `TripLogTest`) and the emulator's
 driver display at 2000x810, open, folded, docked, day and night, with the Settings samples. **Not

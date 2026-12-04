@@ -48,7 +48,7 @@ import kotlin.math.sin
  * with no route (no turn card then), and for [OPEN_MS] when the last mile flips between better and
  * worse than usual, at most every [FLIP_EVERY_MS]; otherwise it folds to a pill. Docked in the
  * bottom-right panel ([ClusterLayout.docked]) it is always open, in the gauges' look, and carries
- * the battery on arrival. Free, it carries that figure on a tab when this app's turn card, which
+ * the battery on arrival at the end of the gauge's row ([dockedRow]). Free, it carries that figure on a tab when this app's turn card, which
  * otherwise has it, is not showing.
  *
  * Everything is worked out on the car. The log lines carry numbers only.
@@ -114,7 +114,7 @@ object DriveCard {
     /** The figure eases toward a new reading over about this long. */
     const val FIGURE_EASE_MS = 1600f
 
-    /** Bench only (`--es drive_face good|worse|first|low|short`): the Settings sample, and the arrival sample. */
+    /** Bench only (`--es drive_face good|worse|first|low|short|noroute`): the Settings sample, and the arrival sample (none with noroute). */
     @Volatile var benchFace: String? = null
 
     /** The battery on arrival now, or null with no route; read by [TurnCard]. */
@@ -258,6 +258,17 @@ object DriveCard {
         "short" -> Arrival(0, low = true, short = true)
         else -> Arrival(62, low = false, short = false)
     }
+
+    /**
+     * Pure: docked, how wide the gauge's row is and where the battery on arrival starts, for a row
+     * from [x] to [right] and an arrival [arrivalW] wide (null with no route). The arrival ends at the
+     * right edge, so with no route the battery's percentage moves out to it and the row is never half
+     * empty. Owner, 2026-12-04: on its own line under the card, the arrival left an empty line when
+     * no route was running.
+     */
+    fun dockedRow(x: Float, right: Float, arrivalW: Float?, h: Float): Pair<Float, Float> =
+        if (arrivalW == null) (right - x) to right
+        else (right - arrivalW - x - h * 0.12f).coerceAtLeast(0f) to right - arrivalW
 
     /**
      * Pure: whether this card draws the battery on arrival. The turn card has it while it is this
@@ -504,7 +515,7 @@ object DriveCard {
             sampling = sample
             val moving = ease(sample)
             val b = ClusterLayout.box(context, width, height, ClusterLayout.Slot.DRIVE)
-            val arr = if (sample && arrivalHere(docked, ClusterContent.turn)) sampleArrival(benchFace) else shownArrival
+            val arr = if (sample && benchFace != "noroute" && arrivalHere(docked, ClusterContent.turn)) sampleArrival(benchFace) else shownArrival
             if (docked) drawDocked(canvas, f, b, sample, arr) else drawFree(canvas, f, b, sample, arr)
             if (moving) postInvalidateOnAnimation()
         }
@@ -597,9 +608,17 @@ object DriveCard {
             canvas.drawText(f.rate, x0 + h * 0.01f, y0 + h * 0.72f, plain)
             val gx = x0 + maxOf(bold.measureText(figureText), h * 0.72f) + h * 0.16f
             val right = b.left + b.width - h * 0.14f
-            drawLine(canvas, f, gx, y0 + h * 0.10f, right - gx, h * 0.50f, pal, ink, 1f, mini = false)
-            drawCharge(canvas, f, gx, y0 + h * 0.85f, right - gx, h * 0.18f, pal, 1f, bright = true, pct = true)
-            if (arr != null) CardParts.arrival(canvas, arr, b.left + h * 0.04f, y0 + h * 1.03f, b.width, h, pal, onPanel = true, night = true)
+            drawLine(canvas, f, gx, y0 + h * 0.10f, right - gx, h * 0.55f, pal, ink, 1f, mini = false)
+            // One row across the card's width, the battery on arrival at its right end. The arrival is
+            // drawn at 0.85 of the card's scale so the battery's percentage still fits beside it (emulator,
+            // 2026-12-04); its text ends a pad inside its measured width, so it is drawn that pad right.
+            val row = y0 + h * 0.98f
+            val ah = h * 0.85f
+            val aw = arr?.let { CardParts.arrival(null, it, 0f, 0f, (right - x0) * 0.55f, ah, pal, onPanel = true, night = true) }
+            val (chargeW, arrivalX) = dockedRow(x0, right, aw, h)
+            drawCharge(canvas, f, x0, row, chargeW, h * 0.18f, pal, 1f, bright = true, pct = true)
+            if (arr != null) CardParts.arrival(canvas, arr, arrivalX + ah * 0.10f, row - ah * 0.2025f, (right - x0) * 0.55f, ah, pal,
+                onPanel = true, night = true)
         }
 
         // -----------------------------------------------------------------------------------------

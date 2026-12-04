@@ -107,6 +107,14 @@ class DriveCardTest {
         assertNull(DriveCard.nowFigure(null, 25.0, false))
     }
 
+    @Test fun dockedTheArrivalSharesTheGaugesRowAndWithNoRouteTheRowRunsToTheEdge() {
+        assertEquals(400f to 500f, DriveCard.dockedRow(100f, 500f, null, 100f))
+        val (w, ax) = DriveCard.dockedRow(100f, 500f, 150f, 100f)
+        assertEquals(350f, ax, 0.01f)
+        assertEquals(238f, w, 0.01f)
+        assertEquals(0f, DriveCard.dockedRow(100f, 200f, 150f, 100f).first, 0f)
+    }
+
     @Test fun theGaugeRowReadsTheBatteryToATenthAndTheRangeInWholeUnits() {
         assertEquals("67.4%", DriveCard.pctText(67.43))
         assertEquals("100.0%", DriveCard.pctText(100.2))

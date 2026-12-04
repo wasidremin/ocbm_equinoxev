@@ -38,7 +38,7 @@ Adapter firmware installs it (T20); before that, or for the boot path, a bench i
 | T37 Equalizer | Built 2026-11-26 (Screen & Sound ▸ Sound, default Flat); unit tests and the emulator's drawing, not yet heard in the car |
 | T38 Turn alert on the driver display | New 2026-11-26, not started |
 | T39 Settings per iPhone | Built 2026-11-26 (the sound, the media pane, the screen layout); unit tests; not yet in the car |
-| T40 Own range and battery on the drive card | Built 2026-12-01 in place of the power line (Play 276), the fuel gauge 2026-12-03 (Play 277); unit tests and the emulator's drawing, not yet on the car |
+| T40 Own range and battery on the drive card | Built 2026-12-01 in place of the power line (Play 276), the fuel gauge 2026-12-03 (Play 277), the arrival on the gauge's row when docked 2026-12-04 (not yet published); unit tests and the emulator's drawing, not yet on the car |
 | T41 Calls on the rail; Spotify to Now Playing | Built 2026-12-03 (the call pill removed, the phone button green / red, the mic mutes, initials on the driver display; startup opens Spotify by URL, then Now Playing; Play 277); unit tests and the emulator's drawing, not yet on the car |
 
 *Needs adapter firmware*
@@ -1727,7 +1727,7 @@ F filled to the battery, its needle there; amber under 10%), the range as a bold
 the figure's height with its unit, and the battery to a tenth at the right; the folded pill shows the
 gauge and the range under its shorter line, and the "vs usual" line moved down to the row. Emulator:
 open, folded, docked, day, night and low. The power line, its kW and its easing are gone; the NOW
-figure still comes from `LivePower`. Log, once a mile: `drive card: battery P%, range N m at R Wh/km,
+figure still comes from `LivePower`. *Docked, 2026-12-04* (owner, in the car on Play 277: the arrival on its own line under the gauge left an empty line with no route): the docked card's row runs the card's full width under the figure, the gauge and range at the left, the battery's percentage, and the battery on arrival at the right end (drawn at 0.85 of the card's scale so the percentage still fits); with no route the percentage moves out to the right end (`DriveCard.dockedRow`). Emulator: docked with a route, without one (`--es drive_face noroute`) and low. Log, once a mile: `drive card: battery P%, range N m at R Wh/km,
 car's M m`. *Verified:* `DriveOutlookTest` (the log's rate at its temperature, colder and warmer, the
 newest 1,500 km, the bare model, a bad day mid-drive, the motion credited), `DriveCardTest` (the text, the
 amber, the samples), the app's 676 tests; the emulator's driver display at 2000x810, open, folded, docked,
