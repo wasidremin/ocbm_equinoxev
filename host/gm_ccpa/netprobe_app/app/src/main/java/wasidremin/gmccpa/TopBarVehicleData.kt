@@ -3,6 +3,11 @@ package wasidremin.gmccpa
 import android.car.Car
 import android.car.VehiclePropertyIds
 import android.car.hardware.property.CarPropertyManager
+import android.net.ConnectivityManager
+import android.net.LinkProperties
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.os.Handler
 import android.os.Looper
 import java.util.concurrent.Executors
@@ -17,6 +22,17 @@ class TopBarVehicleData(private val view: GmTopBarView) {
     @Volatile private var stopped = false
     private var car: Car? = null
     private var lastVerdict: String? = null
+    /** The car's Wi-Fi networks, each with whether it is an iPhone's hotspot. Main thread only. */
+    private val wifi = HashMap<Network, Boolean>()
+    private var lastHotspot: Boolean? = null
+    private val wifiWatch = object : ConnectivityManager.NetworkCallback() {
+        override fun onLinkPropertiesChanged(network: Network, lp: LinkProperties) {
+            val v4 = lp.linkAddresses.mapNotNull { (it.address as? java.net.Inet4Address)?.address }
+            wifi[network] = PhoneHotspot.isIphoneHotspot(true, v4)
+            showHotspot()
+        }
+        override fun onLost(network: Network) { wifi.remove(network); showHotspot() }
+    }
 
     fun start() {
         view.profileInitial = DisplayPrefs.lastPhoneName(view.context)?.let {
@@ -27,6 +43,17 @@ class TopBarVehicleData(private val view: GmTopBarView) {
         view.signalBars = -1
         log.i("topbar: cellular signal omitted — no READ_PHONE_STATE permission requested")
         io.scheduleWithFixedDelay({ refresh() }, 0, 15, TimeUnit.SECONDS)
+        runCatching {
+            view.context.getSystemService(ConnectivityManager::class.java)?.registerNetworkCallback(
+                NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI).build(), wifiWatch, main)
+        }.onFailure { log.w("topbar: Wi-Fi watch not registered (${it.javaClass.simpleName})") }
+        showHotspot()
+    }
+
+    private fun showHotspot() {
+        val on = wifi.values.any { it }
+        if (on != lastHotspot) { lastHotspot = on; log.i("topbar: car Wi-Fi on an iPhone hotspot: ${if (on) "yes" else "no"}") }
+        if (!stopped) view.phoneHotspot = on || PhoneHotspot.bench
     }
 
     private fun refresh() {
@@ -58,6 +85,7 @@ class TopBarVehicleData(private val view: GmTopBarView) {
 
     fun stop() {
         stopped = true
+        runCatching { view.context.getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(wifiWatch) }
         io.execute { runCatching { car?.disconnect() }; car = null }
         io.shutdown()
     }

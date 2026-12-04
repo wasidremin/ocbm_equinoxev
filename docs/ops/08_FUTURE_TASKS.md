@@ -40,6 +40,7 @@ Adapter firmware installs it (T20); before that, or for the boot path, a bench i
 | T39 Settings per iPhone | Built 2026-11-26 (the sound, the media pane, the screen layout); unit tests; not yet in the car |
 | T40 Own range and battery on the drive card | Built 2026-12-01 in place of the power line (Play 276), the fuel gauge 2026-12-03 (Play 277), the arrival on the gauge's row when docked 2026-12-04 (not yet published); unit tests and the emulator's drawing, not yet on the car |
 | T41 Calls on the rail; Spotify to Now Playing | Built 2026-12-03 (the call pill removed, the phone button green / red, the mic mutes, initials on the driver display; startup opens Spotify by URL, then Now Playing; Play 277); unit tests and the emulator's drawing, not yet on the car |
+| T42 The iPhone hotspot link on the top bar | Built 2026-12-04 (a green link in the top bar's right cluster while the car's Wi-Fi is on the iPhone's Personal Hotspot); unit tests and the emulator's preview, not yet on the car |
 
 *Needs adapter firmware*
 
@@ -1767,6 +1768,23 @@ by `spotify:` when the adapter takes URLs (the icon tap stays for one that does 
 later as before, and once the phone reports playing (up to 8 s) sends `nowplaying:`, unless the driver
 has touched the screen or pressed a key since. *Verified:* `AutoPlayTest`. *Not yet:* the car, and the
 emulator has no phone for it.
+
+## T42. The iPhone hotspot link on the top bar (raised and built 2026-12-04)
+
+**What.** The owner: when the phone is connected over Wi-Fi, show the iPhone's green linked-chain icon in
+the top bar; asked which connection, they chose the car's Wi-Fi on the iPhone's Personal Hotspot (the
+icon the iPhone itself shows then), not CarPlay's own Wi-Fi, which is up for every session. **Done
+means.** In the car, the link shows while the car is on the hotspot and goes when it leaves it.
+
+`PhoneHotspot.isIphoneHotspot` (pure) reads the car's Wi-Fi addresses: an iPhone hands out
+172.20.10.0/28, so home Wi-Fi never lights it; the network's name needs the location permission, which
+the app does not ask for. `TopBarVehicleData` watches every Wi-Fi network (a `ConnectivityManager`
+callback on the main thread) and sets `GmTopBarView.phoneHotspot`; the bar draws two green links (iOS's
+system green) between the bell and the pin. Log, on change: `topbar: car Wi-Fi on an iPhone hotspot:
+yes|no`. Bench: `--es run topbar_preview --ez hotspot true`. *Verified:* `PhoneHotspotTest`, the app's
+686 tests; the emulator's top bar with the bench flag (and its own Wi-Fi, on 10.0.x, correctly not a
+hotspot). *Not yet:* the car. The range comes from forum reports and DHCP captures, not Apple; one report
+has iOS 17.2 handing out 192.0.0.x, so if the icon stays dark on the hotspot, the log line above says so.
 
 ## Left off this plan
 

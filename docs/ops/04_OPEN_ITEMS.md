@@ -106,6 +106,9 @@ own log line counted; the closed ones are listed at the end of this section with
   other end hears silence. The driver display's call card shows the caller's initials. At startup the
   log should read `autoplay: open spotify by url sent=true`, then `autoplay: now playing by url sent=true`,
   and CarPlay should rest on Spotify's Now Playing.
+- **The iPhone hotspot link (T42, built 2026-12-04, not yet published).** With the car's Wi-Fi on the
+  iPhone's Personal Hotspot, a green link shows in the top bar between the bell and the pin, and the log
+  says `topbar: car Wi-Fi on an iPhone hotspot: yes`; on home Wi-Fi or the car's modem, no link.
 
 - **Connection state, log hand-off and lyrics with no artist (2026-11-27, Play 274).** In
   the car, off Wi-Fi: Settings ▸ Advanced's data row starts "No connection now", and Upload logs says

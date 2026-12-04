@@ -1413,6 +1413,8 @@ class MainActivity : Activity() {
                 } else {
                     wasidremin.gmccpa.av.CarPlayActivity.closePreview()
                     DisplayPrefs.setCustomTopBar(this, i.getBooleanExtra("enabled", true))
+                    // `--ez hotspot true`: the top bar's iPhone-hotspot link, on the emulator's own Wi-Fi.
+                    PhoneHotspot.bench = i.getBooleanExtra("hotspot", false)
                     DisplayPrefs.setMode(this, ScreenMode.from(i.getIntExtra("mode", ScreenMode.FULLSCREEN.value)))
                     DisplayPrefs.applyWindow(this)
                     if (i.hasExtra("sidebar")) DisplayPrefs.setSidebar(this, i.getBooleanExtra("sidebar", false))

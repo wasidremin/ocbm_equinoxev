@@ -24,8 +24,8 @@ import java.util.Date
  * ([GROUP_GAP_FRAC]) holding the divider between the families. Left-justified.
  *
  * The right cluster is modelled on the car's own bar (measured from a photo):
- *  - Right cluster: profile initial in a dark circle, bell, "5G" over signal bars, small pin,
- *    clock, outside temperature. Smaller than the tiles, centred vertically, and right-justified
+ *  - Right cluster: profile initial in a dark circle, bell, "5G" over signal bars, a green link
+ *    while the car is on the iPhone's hotspot ([PhoneHotspot]), small pin, clock, outside temperature. Smaller than the tiles, centred vertically, and right-justified
  *    flush to the picture's right edge (the live right inset).
  *
  * Panel shape comes from the driver's eight-point [outline] when one is saved: tiles shrink only
@@ -53,6 +53,9 @@ class GmTopBarView(ctx: Context) : View(ctx) {
         set(v) { field = v; invalidate() }
     var networkLabel: String = "5G"
         set(v) { field = v; invalidate() }
+    /** The car's Wi-Fi is on the iPhone's Personal Hotspot ([PhoneHotspot]): the green link, left of the pin. */
+    var phoneHotspot: Boolean = false
+        set(v) { if (field != v) { field = v; invalidate() } }
     /** Which tile to ring, or null. */
     var selected: BarTarget? = null
         set(v) { field = v; invalidate() }
@@ -91,6 +94,7 @@ class GmTopBarView(ctx: Context) : View(ctx) {
     private val textCol = 0xFFE9EDF4.toInt()
     private val hairline = 0xFF2E6BD8.toInt()     // bottom divider
     private val avatarFill = 0xFF2A2F3A.toInt()
+    private val hotspotGreen = 0xFF30D158.toInt()  // iOS's system green, as the iPhone draws its hotspot link
 
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -150,6 +154,7 @@ class GmTopBarView(ctx: Context) : View(ctx) {
             baseAvatarR * 2f
         temperature?.let { natural += text.measureText(it) + h * 0.30f }
         if (signalBars >= 0) natural += baseSignalW + h * 0.26f
+        if (phoneHotspot) natural += baseSmall + h * 0.22f
 
         // ---- traced glass, in bar coordinates ----
         val glass = outline
@@ -235,6 +240,13 @@ class GmTopBarView(ctx: Context) : View(ctx) {
             drawPin(c, x - small / 2, mid, small, filled = false)
             x -= small + h * 0.22f * fit
 
+            if (phoneHotspot) {
+                stroke.color = hotspotGreen
+                drawLink(c, x - small / 2, mid, small)
+                x -= small + h * 0.22f * fit
+                stroke.color = iconCol
+            }
+
             if (signalBars >= 0) {
                 val blockW = baseSignalW * fit
                 text.textSize = h * 0.12f * fit
@@ -313,6 +325,22 @@ class GmTopBarView(ctx: Context) : View(ctx) {
             c.drawLine(cx + rad * 0.86f, top + rad * 0.5f, cx, cy + s * 0.50f, stroke)
             c.drawCircle(cx, top, rad * 0.30f, stroke)
         }
+    }
+
+    /** Two chain links on the diagonal, as iOS draws its Personal Hotspot. */
+    private fun drawLink(c: Canvas, cx: Float, cy: Float, s: Float) {
+        val old = stroke.strokeWidth
+        stroke.strokeWidth = s * 0.10f
+        val lw = s * 0.62f
+        val lh = s * 0.38f
+        c.save()
+        c.rotate(-45f, cx, cy)
+        for (dx in floatArrayOf(-s * 0.21f, s * 0.21f)) {
+            r.set(cx + dx - lw / 2f, cy - lh / 2f, cx + dx + lw / 2f, cy + lh / 2f)
+            c.drawRoundRect(r, lh / 2f, lh / 2f, stroke)
+        }
+        c.restore()
+        stroke.strokeWidth = old
     }
 
     private fun drawBell(c: Canvas, cx: Float, cy: Float, s: Float) {
