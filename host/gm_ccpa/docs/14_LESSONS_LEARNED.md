@@ -1034,6 +1034,10 @@ through the same path as a sidebar press (focus first, then the HID media key). 
 session up and waits up to 8 s more for the phone's first playback status. It does nothing if the
 phone is already playing, if the user has pressed play or pause, or on the Bluetooth route. If the
 launcher fails or is busy it sends PLAY anyway, and HID failures are retried until 20 s.
+*Changed 2026-12-03 (T41):* the icon tap landed on Spotify's main screen and failed 8 times in 45 in the
+car's uploads. With `CAP_UI_URL` it opens Spotify by `spotify:` instead, and once the phone reports
+playing (up to 8 s after PLAY) sends `nowplaying:`, unless the driver has touched the screen or pressed
+a key since (`av/AutoPlay.kt`). The icon tap stays for an adapter without URLs.
 
 ## 15. The top bar: ten CarPlay-style tiles (v211, regrouped 2026-10-23, Now Playing 2026-11-02)
 
@@ -1061,7 +1065,8 @@ each car-app tile flagged by a small corner **car badge** so "this leaves for th
 `CMD_REQUEST_UI_URL` and CarPlay opens the app itself: no capture, no toggle, no template. Each URL was
 benched on the owner's iPhone (iOS 27.2) by recording the picture after it
 (`docs/carplay/01_OCBM_PROTOCOL.md`). No URL opens CarPlay Home, so `CP_HOME` stays on the vision
-launcher, as do "Play Spotify on connect" and Settings ▸ Troubleshooting ▸ Test app launch. Not yet
+launcher, as does Settings ▸ Troubleshooting ▸ Test app launch ("Play Spotify on connect" moved to
+the URL on 2026-12-03, T41). Not yet
 used in the car. The vision-launcher notes below describe the fallback.
 
 **Now Playing (228, 2026-11-02, car-verified 2026-11-03).** CarPlay's Now Playing icon is never in the
@@ -1113,10 +1118,12 @@ the calibration frame and starts the settings host below it. The tile for the cu
 CarPlay tile tapped there brings `CarPlayActivity` forward with `EXTRA_BAR_TARGET` and acts 900 ms later,
 once the picture is up; with no live session it says so (toast + log) instead of doing nothing.
 
-**Call card.** `CallPillView`: near-black glass panel with a faint edge, 76 dp discs in iOS green / red /
-grey, solid handset (`phone.fill`), hang-up as the same handset rotated 135° (`phone.down.fill`), mic /
-slashed mic, and an engaged mute as a white disc with a dark glyph — the way CarPlay's own call screen
-reads. Preview without a phone: `--es run topbar_preview --es call_preview ring|active|muted`.
+**Calls on the rail (2026-12-03, T41).** The call pill (`CallPillView`) is gone (owner: "get rid of
+that"). The rail's phone button takes iOS green to answer and red with the hang-up handset
+(`phone.down.fill`, the handset rotated 135°) to end; the mic capsule is the mute button while a call is
+connected, white with a slashed mic when muted, the way CarPlay's engaged toggles read
+(`av/CallRail.kt`). Preview without a phone: `--es run topbar_preview --es call_preview
+ring|active|muted [--es call_name …]`, which also puts the call on the driver display's card.
 
 ---
 

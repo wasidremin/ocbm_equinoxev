@@ -93,11 +93,17 @@ own log line counted; the closed ones are listed at the end of this section with
   been checked anywhere yet. Seen in the car 2026-11-29 and 11-30 (shown, closed after 30 s and on
   leaving Park). Since Play 275 (2026-11-30): after a short stop that showed it (the school drop-off),
   the final Park a mile or more on shows it again for the whole drive.
-- **The drive card's own range and battery (T40, built 2026-12-01, not yet published).** On a drive,
+- **The drive card's own range and battery (T40, built 2026-12-01, Play 276).** On a drive,
   the card's bottom row shows the battery to a tenth of a percent and "≈ N mi". Compare the percentage
   once with the car's own (the app's is the energy over 84.59 kWh). Once a mile the log says
   `drive card: battery P%, range N m at R Wh/km, car's M m`; over a few cold drives, the card's range
   should fall about a mile per mile driven where the car's wanders (0.65 to 1.52 in October).
+- **Calls on the rail, and Spotify to Now Playing (T41, built 2026-12-03, not yet published).** On the
+  first call: the rail's phone button green while it rings and red once answered, and the mic capsule
+  mutes and unmutes (`rail mute sent=true, now MUTED`). Mute has never been tried in the car, so check the
+  other end hears silence. The driver display's call card shows the caller's initials. At startup the
+  log should read `autoplay: open spotify by url sent=true`, then `autoplay: now playing by url sent=true`,
+  and CarPlay should rest on Spotify's Now Playing.
 
 - **Connection state, log hand-off and lyrics with no artist (2026-11-27, Play 274).** In
   the car, off Wi-Fi: Settings ▸ Advanced's data row starts "No connection now", and Upload logs says
@@ -586,7 +592,7 @@ updated in place). Where a newer match appeared it was a comment, not a fix (the
   `cellularSupported`, `faceTimeAudioEnabled`, `initiateCallAvailable`, `endAndAcceptAvailable`,
   `holdAndAcceptAvailable`, `swapAvailable`, `mergeAvailable`, `holdAvailable`,
   `faceTimeVideoEnabled`. The Mac app's panes, which this gap was about, went with that app; the GM
-  app's call pill reads `callState` only. Data reaches the app; nothing uses these keys.
+  app reads `callState` only. Data reaches the app; nothing uses these keys.
   Source: `docs/ops/05_AUDITS.md` §1 ("Live gap"). Verified open 2026-11-02:
   `grep -rn "cellularSupported\|faceTimeAudioEnabled\|initiateCallAvailable" host/gm_ccpa/netprobe_app/app/src/main`
   → zero hits; the same grep over `--include="*.rs"` hits `iap2-core/src/metadata.rs`.

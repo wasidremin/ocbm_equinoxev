@@ -598,24 +598,14 @@ class CarPlayActivity : Activity() {
             // `pane_hidden`: the pane put away, to judge the strip's chip.
             if (intent.getBooleanExtra("pane_hidden", false)) setPane(false, "preview")
         }
-        // In-call overlay pill: added once, above the picture and the rail, driven by
-        // NowPlayingState.callPhase via updateCallPill. It positions itself from persisted
-        // fractions once the root has a size; see CallPillView.bind.
-        callPill = CallPillView(this).also {
-            it.elevation = dp(32).toFloat()
-            root.addView(it, android.widget.FrameLayout.LayoutParams(
-                android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
-                android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
-                Gravity.TOP or Gravity.START))
-        }
-        // Below the call pill, so a call that rings over the video can still be answered.
+        // Over the picture but not the rail, so a call that rings over the video can still be answered.
         wasidremin.gmccpa.video.RouteA.load(applicationContext)
         videoOverlay = wasidremin.gmccpa.video.VideoOverlayView(this) { wasidremin.gmccpa.video.RouteA.playback?.close() }.also {
             it.visibility = View.GONE
             it.elevation = dp(24).toFloat()
             root.addView(it, android.widget.FrameLayout.LayoutParams(-1, -1))
         }
-        // T28: the after-drive summary, under the video and the call pill.
+        // T28: the after-drive summary, under the video.
         afterDrive = wasidremin.gmccpa.pane.AfterDriveView(this) {
             wasidremin.gmccpa.telemetry.AfterDrive.dismiss("tapped")
         }.also {
@@ -634,9 +624,13 @@ class CarPlayActivity : Activity() {
         wasidremin.gmccpa.video.RouteA.engine?.onPictureChanged = { root.post { if (!isDestroyed) bindVideo() } }
         wasidremin.gmccpa.video.RouteA.playback?.onShowing = { _ -> root.post { if (!isDestroyed) bindVideo() } }
         bindVideo()
-        // Hardware-free look at the in-call pill: `call_preview` = ring | active | muted.
+        // Hardware-free look at the rail and the driver display's card in a call:
+        // `call_preview` = ring | active | muted, `call_name` = who (default a made-up name).
         if (previewOnly) intent.getStringExtra("call_preview")?.let { v ->
-            callPill?.bind(if (v == "ring") CallPhase.RINGING else CallPhase.ACTIVE, v == "muted", {}, {}, {})
+            nowPlaying.onCallState(org.json.JSONObject().put("callUuid", "preview")
+                .put("status", if (v == "ring") 2 else 4)
+                .put("displayName", intent.getStringExtra("call_name") ?: "Sam Rivera"))
+            if (v == "muted") nowPlaying.noteMuteToggled()
         }
         if (!previewOnly) maybeShowIntro()
 
@@ -907,7 +901,10 @@ class CarPlayActivity : Activity() {
 
         // The mic (Siri) is the always-present primary: a tall capsule that grows into the rail's
         // freed middle so it is the largest, easiest target instead of a lone disc above a gap.
-        val voice = railButton(RailIcon.VOICE, "Voice Assistant", RailTone.Default, capsule = true) { _ -> sendSiri() }
+        // During a call it is the mute button ([CallRail.mic]).
+        val voice = railButton(RailIcon.VOICE, "Voice Assistant", RailTone.Default, capsule = true) { _ ->
+            if (nowPlaying.micButton() == CallRail.Mic.SIRI) sendSiri() else sendMuteToggle()
+        }
 
         val play = railButton(RailIcon.PLAY, "Play", RailTone.Highlight) { _ ->
             val index = when {
@@ -919,7 +916,7 @@ class CarPlayActivity : Activity() {
         }
         railPlayButton = play
         updateRailPlayback()
-        val phone = railButton(RailIcon.PHONE, "Phone — no call", RailTone.Default) { _ ->
+        val phone = railButton(RailIcon.PHONE, "Phone, no call", RailTone.Default) { _ ->
             val action = nowPlaying.phoneAction()
             if (previewOnly) log.i("phone preview: $action")
             else if (action != null) touchHandler?.post {
@@ -927,18 +924,33 @@ class CarPlayActivity : Activity() {
                 log.i("phone button $action sent=$sent")
             }
         }
-        fun updatePhone() {
-            val action = nowPlaying.phoneAction()
-            phone.icon = if (action == wasidremin.gmccpa.ocbm.Ocbm.TEL_END) RailIcon.BACK else RailIcon.PHONE
-            phone.contentDescription = when (action) {
-                wasidremin.gmccpa.ocbm.Ocbm.TEL_ANSWER -> "Answer call"
-                wasidremin.gmccpa.ocbm.Ocbm.TEL_END -> "End call"
-                else -> "Phone — no call"
+        // Owner, 2026-12-03: the in-call pill went; the phone button answers in green and hangs up
+        // in red, and the mic is the mute button while a call is connected.
+        fun updateCallButtons() {
+            val p = nowPlaying.phoneButton()
+            phone.icon = if (p == CallRail.Phone.HANG_UP) RailIcon.HANG_UP else RailIcon.PHONE
+            phone.tone = when (p) {
+                CallRail.Phone.ANSWER -> RailTone.Answer
+                CallRail.Phone.HANG_UP -> RailTone.HangUp
+                CallRail.Phone.IDLE -> RailTone.Default
             }
-            phone.isEnabled = action != null || previewOnly
+            phone.contentDescription = when (p) {
+                CallRail.Phone.ANSWER -> "Answer call"
+                CallRail.Phone.HANG_UP -> "End call"
+                CallRail.Phone.IDLE -> "Phone, no call"
+            }
+            phone.isEnabled = p != CallRail.Phone.IDLE || previewOnly
+            val m = nowPlaying.micButton()
+            voice.icon = if (m == CallRail.Mic.MUTED) RailIcon.MIC_OFF else RailIcon.VOICE
+            voice.tone = if (m == CallRail.Mic.MUTED) RailTone.Engaged else RailTone.Default
+            voice.contentDescription = when (m) {
+                CallRail.Mic.SIRI -> "Voice Assistant"
+                CallRail.Mic.LIVE -> "Mute microphone"
+                CallRail.Mic.MUTED -> "Unmute microphone"
+            }
         }
-        updatePhone()
-        nowPlaying.onCallChanged = { runOnUiThread { if (!isDestroyed) { updatePhone(); updateCallPill() } } }
+        updateCallButtons()
+        nowPlaying.onCallChanged = { runOnUiThread { if (!isDestroyed) updateCallButtons() } }
         add(bottom, play, true)
         add(bottom, phone, false)
 
@@ -972,8 +984,6 @@ class CarPlayActivity : Activity() {
     }
 
     private var railPlayButton: RailButton? = null
-    /** Movable in-call overlay. Null until onCreate; the pill itself hides when idle. */
-    private var callPill: CallPillView? = null
     /** Route A's screen (T34): the phone's video over CarPlay while it plays, parked only. */
     private var videoOverlay: wasidremin.gmccpa.video.VideoOverlayView? = null
 
@@ -1002,37 +1012,17 @@ class CarPlayActivity : Activity() {
         val size = routeA.engine?.size
         v.bind(routeA.engine?.player?.takeIf { showing }, size?.let { it.width * it.pixelWidthHeightRatio / it.height })
     }
-    /** Last mute state we sent via TEL_MUTE — iOS sends no mute read-back, so this is the label. */
-    private var pillMuted = false
-
-    /**
-     * Shows/hides the in-call pill from [NowPlayingState.callPhase]. Answer sends TEL_ANSWER,
-     * Hang up sends TEL_END, Mute toggles TEL_MUTE — the same path as the rail phone button,
-     * which stays as the at-a-glance indicator while the pill carries the large touch targets.
-     */
-    private fun updateCallPill() {
-        val pill = callPill ?: return
-        val phase = nowPlaying.callPhase()
-        pill.bind(
-            phase, pillMuted,
-            onAnswer = { sendCallButton(wasidremin.gmccpa.ocbm.Ocbm.TEL_ANSWER) },
-            onEnd = { sendCallButton(wasidremin.gmccpa.ocbm.Ocbm.TEL_END) },
-            onMuteToggle = {
-                pillMuted = !pillMuted
-                sendCallButton(wasidremin.gmccpa.ocbm.Ocbm.TEL_MUTE)
-                runOnUiThread { updateCallPill() }
-            },
-        )
-    }
-
-    private fun sendCallButton(action: Byte) {
+    /** The phone keeps the mute state; the rail only learns it from its own toggles ([CallRail.mutedAfter]). */
+    private fun sendMuteToggle() {
         if (previewOnly) {
-            log.i("call pill preview: $action")
+            log.i("rail preview: mute")
+            nowPlaying.noteMuteToggled()
             return
         }
         touchHandler?.post {
-            val sent = wasidremin.gmccpa.ocbm.AdapterSession.sendTelephony(action)
-            log.i("call pill $action sent=$sent")
+            val sent = wasidremin.gmccpa.ocbm.AdapterSession.sendTelephony(wasidremin.gmccpa.ocbm.Ocbm.TEL_MUTE)
+            if (sent) nowPlaying.noteMuteToggled()
+            log.i("rail mute sent=$sent, now ${nowPlaying.micButton()}")
         }
     }
 
@@ -1674,10 +1664,15 @@ private enum class RailTone(val container: Int, val ink: Int) {
     Default(0xFF324B4F.toInt(), 0xFFCCE7EA.toInt()),
     Highlight(0xFF004E5C.toInt(), 0xFFB5EEFF.toInt()),
     Alert(0xFF93000A.toInt(), 0xFFFFDAD6.toInt()),
+    // A call's buttons in iOS's own system green and red (CarPlay's call screen), and a muted mic
+    // white with a dark glyph, like CarPlay's engaged toggles: told apart at a glance while driving.
+    Answer(0xFF30D158.toInt(), 0xFFFFFFFF.toInt()),
+    HangUp(0xFFFF453A.toInt(), 0xFFFFFFFF.toInt()),
+    Engaged(0xFFFFFFFF.toInt(), 0xFF1C1C1E.toInt()),
 }
 
-/** The other app's rail icons: Home, Settings, RestartAlt, KeyboardVoice, SkipPrevious, Play, Pause, SkipNext, Call, CallEnd. */
-private enum class RailIcon { HOME, SETTINGS, RESET, VOICE, PREV, PLAY, PAUSE, NEXT, PHONE, BACK }
+/** The other app's rail icons: Home, Settings, RestartAlt, KeyboardVoice, MicOff, SkipPrevious, Play, Pause, SkipNext, Call, CallEnd. */
+private enum class RailIcon { HOME, SETTINGS, RESET, VOICE, MIC_OFF, PREV, PLAY, PAUSE, NEXT, PHONE, HANG_UP }
 
 /**
  * 72 dp circular tonal button with a 30 dp drawn icon. This app has no AndroidX, so the Material
@@ -1687,7 +1682,7 @@ private class RailButton(
     ctx: android.content.Context,
     initial: RailIcon,
     description: String,
-    private val tone: RailTone,
+    initialTone: RailTone,
     // When true and taller than it is wide, the button draws as a vertical capsule (stadium) that
     // fills the space it is given, instead of a disc — used for the mic so it grows into the rail's
     // empty middle. The glyph stays centred and sized from the width.
@@ -1695,6 +1690,11 @@ private class RailButton(
     private val onTap: (RailButton) -> Unit,
 ) : View(ctx) {
     var icon: RailIcon = initial
+        set(value) {
+            field = value
+            invalidate()
+        }
+    var tone: RailTone = initialTone
         set(value) {
             field = value
             invalidate()
@@ -1738,12 +1738,13 @@ private class RailButton(
         canvas.save()
         canvas.translate(cx - iconPx / 2f, cy - iconPx / 2f)
         canvas.scale(iconPx / 24f, iconPx / 24f)
-        drawRailIcon(canvas, icon, ink)
+        drawRailIcon(canvas, icon, ink, tone.container)
         canvas.restore()
     }
 }
 
-private fun drawRailIcon(canvas: Canvas, icon: RailIcon, ink: Paint) {
+/** [gap] is the button's own colour, cut around the slash of [RailIcon.MIC_OFF]. */
+private fun drawRailIcon(canvas: Canvas, icon: RailIcon, ink: Paint, gap: Int) {
     val style = ink.style
     val width = ink.strokeWidth
     when (icon) {
@@ -1755,6 +1756,20 @@ private fun drawRailIcon(canvas: Canvas, icon: RailIcon, ink: Paint) {
         RailIcon.SETTINGS -> drawGear(canvas, ink)
         RailIcon.RESET -> drawReset(canvas, ink)
         RailIcon.VOICE -> drawMic(canvas, ink)
+        RailIcon.MIC_OFF -> {
+            drawMic(canvas, ink)
+            val inkColor = ink.color
+            val alpha = ink.alpha
+            ink.style = Paint.Style.STROKE
+            ink.strokeCap = Paint.Cap.ROUND
+            ink.color = gap
+            ink.strokeWidth = 4.4f
+            canvas.drawLine(4.5f, 3f, 19.5f, 21f, ink)
+            ink.color = inkColor
+            ink.alpha = alpha
+            ink.strokeWidth = 2f
+            canvas.drawLine(4.5f, 3f, 19.5f, 21f, ink)
+        }
         RailIcon.PREV -> {
             canvas.drawRoundRect(RectF(4.5f, 5f, 7.5f, 19f), 0.8f, 0.8f, ink)
             canvas.drawPath(path { moveTo(18.8f, 5f); lineTo(9.2f, 12f); lineTo(18.8f, 19f); close() }, ink)
@@ -1769,7 +1784,7 @@ private fun drawRailIcon(canvas: Canvas, icon: RailIcon, ink: Paint) {
             canvas.drawRoundRect(RectF(16.5f, 5f, 19.5f, 19f), 0.8f, 0.8f, ink)
         }
         RailIcon.PHONE -> canvas.drawPath(phonePath(), ink)
-        RailIcon.BACK -> {
+        RailIcon.HANG_UP -> {
             canvas.save()
             canvas.rotate(135f, 12f, 12f)
             canvas.drawPath(phonePath(), ink)

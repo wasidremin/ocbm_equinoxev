@@ -51,6 +51,9 @@ object MapsWatch {
         lastInputAt = SystemClock.uptimeMillis()
     }
 
+    /** Whether input went to the phone after [uptimeMs] (SystemClock.uptimeMillis). Any thread. */
+    fun inputSince(uptimeMs: Long): Boolean = lastInputAt > uptimeMs
+
     /** Idempotent. Ticks are cheap while there is nothing to watch. */
     @Synchronized fun start(ctx: Context) {
         if (exec != null) return

@@ -187,6 +187,8 @@ class NowPlayingState {
     /** Who each call is with, for the driver display's call card. Shown, never logged. */
     private val callNames = mutableMapOf<String, String>()
     private var callStartedAtMs = 0L
+    /** The microphone as the rail last toggled it ([CallRail.mutedAfter]). */
+    private var callMuted = false
 
     /** What the driver display's call card shows: the phase, the other party, and when it was answered. */
     data class CallCard(val phase: CallPhase, val name: String?, val activeSinceMs: Long)
@@ -204,11 +206,14 @@ class NowPlayingState {
         else -> null
     }
 
-    /**
-     * Which overlay the call pill should show. Delegates to the pure [callPhaseOf] so the
-     * mapping is unit-testable without constructing this class (its init spawns a thread).
-     */
-    @Synchronized fun callPhase(): CallPhase = callPhaseOf(calls)
+    @Synchronized fun phoneButton(): CallRail.Phone = CallRail.phone(calls)
+    @Synchronized fun micButton(): CallRail.Mic = CallRail.mic(calls, callMuted)
+
+    /** The rail sent the phone a mute toggle; ignored when no call is connected. */
+    fun noteMuteToggled() {
+        synchronized(this) { callMuted = CallRail.mutedAfter(calls, !callMuted) }
+        onCallChanged?.invoke()
+    }
 
     fun onCallState(json: JSONObject) {
         synchronized(this) {
@@ -223,6 +228,7 @@ class NowPlayingState {
                 calls[id] = status
                 (json.optStringOrNull("displayName") ?: json.optStringOrNull("remoteId"))?.let { callNames[id] = it }
             }
+            callMuted = CallRail.mutedAfter(calls, callMuted)
             val after = callPhaseOf(calls)
             if (after == CallPhase.ACTIVE && before != CallPhase.ACTIVE) callStartedAtMs = android.os.SystemClock.elapsedRealtime()
         }
@@ -421,6 +427,7 @@ class NowPlayingState {
             lengthAhead.clear()
             calls.clear()
             callNames.clear()
+            callMuted = false
             // A session that ran for a while and never produced one record is what a rejected
             // Identify looks like from here; whoever changed the Identify decides what to do.
             if (sessionOpen && !sessionAnyRecord && System.currentTimeMillis() - sessionStartMs >= SILENT_SESSION_MS) silent = true

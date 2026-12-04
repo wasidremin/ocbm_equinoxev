@@ -881,8 +881,7 @@ class CarPlayMediaBrowserService : MediaBrowserService() {
     }
 
     /**
-     * "Play Spotify on connect": opens Spotify through the vision launcher, then one PLAY per
-     * session, sent like a sidebar press (focus first). Waits for the phone's first playback status (up to
+     * "Play Spotify on connect": opens Spotify ([AutoPlay.open]), then one PLAY per session, sent like a sidebar press (focus first). Waits for the phone's first playback status (up to
      * [AUTO_PLAY_STATUS_WAIT_MS]) so an already-playing phone is left alone, and stands down for the
      * session as soon as the user presses play or pause themselves.
      */
@@ -912,31 +911,63 @@ class CarPlayMediaBrowserService : MediaBrowserService() {
             tx.schedule({ tryAutoPlay(generation, start) }, 500L, java.util.concurrent.TimeUnit.MILLISECONDS)
             return
         }
-        // Open Spotify on the CarPlay screen first — the top bar's Spotify tile, same vision
-        // launcher — so PLAY lands on Spotify rather than whichever app last played. Any outcome
-        // continues to PLAY; a phone that started playing on its own is caught by the status check.
+        // Open Spotify on the CarPlay screen first, as the top bar's Spotify tile does, so PLAY lands
+        // on Spotify rather than whichever app last played. Any outcome continues to PLAY; a phone
+        // that started playing on its own is caught by the status check.
         if (!autoPlayLaunched) {
             autoPlayLaunched = true
-            if (VisionLauncher.isCalibrated(this, AUTO_PLAY_APP)) {
-                val started = VisionLauncher.launchAsync(this, AUTO_PLAY_APP, "autoplay") { rec ->
-                    log.i("autoplay: open $AUTO_PLAY_APP -> ${rec.outcome}" + (rec.error?.let { " ($it)" } ?: ""))
-                    tx.schedule({ tryAutoPlay(generation, start) }, AUTO_PLAY_AFTER_LAUNCH_MS,
-                        java.util.concurrent.TimeUnit.MILLISECONDS)
+            val canUrl = wasidremin.gmccpa.ocbm.AdapterSession.canOpenUrl()
+            when (AutoPlay.open(canUrl, VisionLauncher.isCalibrated(this, AUTO_PLAY_APP))) {
+                AutoPlay.Open.BY_URL -> {
+                    val opened = wasidremin.gmccpa.ocbm.AdapterSession.openUrl(CarPlayUrls.SPOTIFY)
+                    log.i("autoplay: open $AUTO_PLAY_APP by url sent=$opened")
+                    if (opened) {
+                        tx.schedule({ tryAutoPlay(generation, start) }, AUTO_PLAY_AFTER_LAUNCH_MS,
+                            java.util.concurrent.TimeUnit.MILLISECONDS)
+                        return
+                    }
                 }
-                if (started) { log.i("autoplay: opening $AUTO_PLAY_APP"); return }
-                log.i("autoplay: launcher busy — PLAY without opening $AUTO_PLAY_APP")
-            } else log.i("autoplay: no $AUTO_PLAY_APP template — PLAY resumes the last app")
+                AutoPlay.Open.BY_TAP -> {
+                    val started = VisionLauncher.launchAsync(this, AUTO_PLAY_APP, "autoplay") { rec ->
+                        log.i("autoplay: open $AUTO_PLAY_APP -> ${rec.outcome}" + (rec.error?.let { " ($it)" } ?: ""))
+                        tx.schedule({ tryAutoPlay(generation, start) }, AUTO_PLAY_AFTER_LAUNCH_MS,
+                            java.util.concurrent.TimeUnit.MILLISECONDS)
+                    }
+                    if (started) { log.i("autoplay: opening $AUTO_PLAY_APP"); return }
+                    log.i("autoplay: launcher busy — PLAY without opening $AUTO_PLAY_APP")
+                }
+                AutoPlay.Open.NOT -> log.i("autoplay: no $AUTO_PLAY_APP template — PLAY resumes the last app")
+            }
         }
         val sent = forward(MediaBtn.PLAY, "caller=autoplay")
         if (sent) {
             autoPlayPending = false
             log.i("autoplay: PLAY sent ${elapsed}ms after session up (status was $status)")
+            if (wasidremin.gmccpa.ocbm.AdapterSession.canOpenUrl()) {
+                val playAt = SystemClock.uptimeMillis()
+                val played = commandGeneration
+                tx.schedule({ toNowPlaying(playAt, played) }, 500L, java.util.concurrent.TimeUnit.MILLISECONDS)
+            }
         } else if (elapsed < AUTO_PLAY_GIVE_UP_MS) {
             // forward() bumped commandGeneration; carry the new one so the retry is not mistaken for a user press.
             tx.schedule({ tryAutoPlay(commandGeneration, start) }, 1_000L, java.util.concurrent.TimeUnit.MILLISECONDS)
         } else {
             autoPlayPending = false
             log.w("autoplay: gave up after ${elapsed}ms — no focus or HID channel")
+        }
+    }
+
+    /** After the autoplay PLAY: CarPlay on to Now Playing once the phone plays ([AutoPlay.nowPlayingStep]). */
+    private fun toNowPlaying(playAt: Long, generation: Int) {
+        if (!sessionUp) return
+        val userActed = generation != commandGeneration || MapsWatch.inputSince(playAt)
+        when (val step = AutoPlay.nowPlayingStep(last?.playbackStatus, SystemClock.uptimeMillis() - playAt, userActed)) {
+            AutoPlay.Step.WAIT -> tx.schedule({ toNowPlaying(playAt, generation) }, 500L, java.util.concurrent.TimeUnit.MILLISECONDS)
+            AutoPlay.Step.OPEN -> {
+                val sent = wasidremin.gmccpa.ocbm.AdapterSession.openUrl(CarPlayUrls.NOW_PLAYING)
+                log.i("autoplay: now playing by url sent=$sent ${SystemClock.uptimeMillis() - playAt}ms after PLAY")
+            }
+            else -> log.i("autoplay: now playing not opened — $step")
         }
     }
 

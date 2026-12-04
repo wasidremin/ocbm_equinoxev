@@ -39,6 +39,7 @@ Adapter firmware installs it (T20); before that, or for the boot path, a bench i
 | T38 Turn alert on the driver display | New 2026-11-26, not started |
 | T39 Settings per iPhone | Built 2026-11-26 (the sound, the media pane, the screen layout); unit tests; not yet in the car |
 | T40 Own range and battery on the drive card | Built 2026-12-01 in place of the power line; unit tests and the emulator's drawing, not yet on the car |
+| T41 Calls on the rail; Spotify to Now Playing | Built 2026-12-03 (the call pill removed, the phone button green / red, the mic mutes, initials on the driver display; startup opens Spotify by URL, then Now Playing); unit tests and the emulator's drawing, not yet on the car |
 
 *Needs adapter firmware*
 
@@ -815,7 +816,7 @@ current model's median (7.3% at the start), and the car's log shows the per-clas
 the drive, where it can still change the plan.
 
 **State.** `DriveCard.arrival` has the figure and its low and short flags. The centre screen already
-draws overlays over CarPlay (the call pill, the media pane).
+draws overlays over CarPlay (the media pane; the call pill until 2026-12-03, T41).
 
 **Work.** When a route starts, or the estimate first drops below 10%, show one card over CarPlay on
 the centre screen for a few seconds: the arrival figure, and either how much charge is missing or
@@ -1310,8 +1311,8 @@ card and month) the **card and month** layout, shown on Park for 30 s ("Park, 30
   does not add up would not match the drive log. Then bars for the last 10 drives (this one last),
   the month (rate, miles, kWh, this drive counted once even if the recorder closed it while the log
   was read) and all time.
-- *Where* (`pane/AfterDriveView.kt`). Over the CarPlay picture, centred on it, under the call pill
-  and the parked video. Only a touch on the card is taken.
+- *Where* (`pane/AfterDriveView.kt`). Over the CarPlay picture, centred on it, under the parked
+  video. Only a touch on the card is taken.
 
 *Verified.* `DriveSummaryTest` (7: only a move into Park from a known gear; under a mile or already
 shown is skipped; the route's usual and the month counted once; no history still shows the drive;
@@ -1463,7 +1464,7 @@ stops it; CarPlay carries on normally afterwards.
 - *The app's half (2026-11-21), ported from enigy/carlink `com.carlink.video` (NOTICE.md):* the play
   queue, the Media3 player, the phone's proxy offer, the TLS-PSK handshake, the tunnels, the HTTP/1.1
   client and the origin's TLS, in `video/`; the wiring (`video/RouteA.kt`) and the screen
-  (`video/VideoOverlayView.kt`, a View over the CarPlay picture with a Close button, below the call pill)
+  (`video/VideoOverlayView.kt`, a View over the CarPlay picture with a Close button)
   are this app's. The owner chose the two libraries enigy uses (2026-11-21, "option 1": accept the
   larger app): Media3 1.8.0, the newest that builds against compileSdk 35 (enigy's 1.10.1 needs 36), and
   Bouncy Castle 1.80. The debug APK went from 10.7 to 16.1 MB. Setting: CarPlay ▸ Video, on by default
@@ -1727,6 +1728,40 @@ newest 1,500 km, the bare model, a bad day mid-drive, the motion credited), `Dri
 amber, the samples), the app's 676 tests; the emulator's driver display at 2000x810, open, folded, docked,
 day, night and low, with the Settings samples. *Not yet:* the car. The percentage is the energy over
 84.59 kWh; whether it matches the car's own percentage is to be read once in the car.
+
+## T41. Calls on the rail, and Spotify to Now Playing at startup (raised and built 2026-12-03)
+
+**What.** The owner: get rid of the call pill; while on a call the rail's phone button turns red to
+hang up and the big microphone becomes a mute button; on the driver display, the caller's picture in
+place of the phone icon. And at startup, Spotify should land on its Now Playing screen, not its main
+screen. **Done means.** A call in the car is answered, muted, unmuted and ended from the rail, and a
+start in the car ends on Spotify's Now Playing.
+
+**Calls** (`av/CallRail.kt`, `CarPlayActivity.buildRail`, `nav/MediaCard.kt`). `CallPillView` and its
+saved position are gone. The rail's phone button is grey with no call, iOS green to answer while one
+rings, red with the hang-up handset while one is dialling, up or on hold. The mic capsule is Siri until a
+call is connected; then a tap sends `TEL_MUTE` and the capsule shows the mic, or white with a slashed mic
+when muted. iOS sends the Telephony HID no mute read-back, so the app keeps the state it toggled, and it
+ends with the last connected call (`CallRail.mutedAfter`); a second call ringing over a muted one keeps
+it muted. Declining a ringing call is left to CarPlay's own banner and the steering wheel's end key.
+*No photo:* CallStateUpdate carries the name and number, not a picture, and the photo on CarPlay's call
+screen is drawn by the phone into the video; a photo would need a phonebook download over Bluetooth
+(PBAP), which the adapter does not do. The driver display's call card shows the caller's initials in the
+green disc instead (`MediaCard.initials`: first and last words, a bracketed note skipped), and keeps the
+handset for a bare number. *Verified:* `CallPhaseTest` (the phone button, the mic, the mute's end),
+`TurnCardTest` (the initials), the app's 682 tests; the emulator's preview
+(`--es run topbar_preview --es call_preview ring|active|muted [--es call_name …]`): the green answer, the
+red hang-up, the muted capsule, and "SR" on the driver display. *Not yet:* the car. The car's logs
+(through 2026-12-01) show the pill's Hang up sent six times and its Mute never, so `TEL_MUTE` itself has
+not been seen to work on this phone.
+
+**Spotify to Now Playing** (`av/AutoPlay.kt`, `CarPlayMediaBrowserService.tryAutoPlay`). Startup opened
+Spotify by tapping its icon (the vision launcher), which lands on its main screen, and failed 8 times in
+45 in the car's uploads; the top bar's tile opens it by `spotify:` (21 of 21 sent). Startup now opens it
+by `spotify:` when the adapter takes URLs (the icon tap stays for one that does not), sends PLAY 1.5 s
+later as before, and once the phone reports playing (up to 8 s) sends `nowplaying:`, unless the driver
+has touched the screen or pressed a key since. *Verified:* `AutoPlayTest`. *Not yet:* the car, and the
+emulator has no phone for it.
 
 ## Left off this plan
 

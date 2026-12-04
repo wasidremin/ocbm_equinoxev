@@ -109,8 +109,8 @@ user-only templates. v101 keeps the function for the overrides screen but the
 normal launcher status must NOT call a device "uncalibrated" for having no user
 overrides — built-ins are the default. Since 234 (2026-11-07) the status opens with "Maps, Now
 Playing, Spotify and Phone open by command from the adapter" when the adapter reports `CAP_UI_URL`;
-those tiles then need no template, and the templates still serve CarPlay Home, Play Spotify on connect
-and older adapters (`14_LESSONS_LEARNED.md` §15).
+those tiles then need no template, and the templates still serve CarPlay Home and older adapters
+(Play Spotify on connect also opens by URL since 2026-12-03, T41) (`14_LESSONS_LEARNED.md` §15).
 
 ## Advanced page (`Ui.kt buildAdvanced`)
 
@@ -189,10 +189,9 @@ stays (serves Capture Current).
   button off screen. Only horizontal-overflow-class fix; the full four-tab
   `auditLayout` run shows zero `PAST_SAFE_RIGHT` (long pages scroll vertically
   by design).
-- **Call pill** (`av/CallPillView.kt`, `NowPlayingState.callPhase/`
-  `callPhaseOf`, tested in `CallPhaseTest`): Answer (RINGING only) / Hang up
-  (`TEL_END`) / Mute (`TEL_MUTE`) overlay on `CarPlayActivity`, draggable with
-  persisted fractions, hidden when the call table empties.
+- **Call pill** (`av/CallPillView.kt`): Answer / Hang up / Mute overlay on
+  `CarPlayActivity`, draggable with persisted fractions. **Removed 2026-12-03**
+  (T41): its actions are on the rail; see "2026-12-03 deltas".
 
 ## v210 deltas (2026-10-22, versionCode 210 `4.0+log-range`)
 
@@ -398,6 +397,18 @@ stays (serves Capture Current).
   `gentle` / `strong`, default `gentle` (owner, 2026-11-26: "start moving forward with the speed volume
   trick"; on by default so it is heard without a visit to Settings). Lifts music's bass and treble with
   speed (`host/gm_ccpa/docs/13_AUDIO_ROUTING.md`, "Media shaping"). New key; nothing carries over.
+
+## 2026-12-03 deltas (calls on the rail, Spotify to Now Playing; T41)
+
+- **Call pill removed.** Its saved position, `gmccpa_call_pill` (`fx`, `fy`), is no longer read; the file
+  stays on the head unit, unused. No setting replaces it: the rail's phone button answers (green) and
+  hangs up (red), and the mic capsule mutes while a call is connected (`av/CallRail.kt`). The mute state
+  is not stored; it ends with the call.
+- **Driver display ▸ call status** (`ClusterLayout.call`, unchanged key): the card now shows the caller's
+  initials in its green disc, the handset for a bare number.
+- **Play Spotify on connect** (`AudioRoute.autoPlay`, unchanged key and default): opens Spotify by URL
+  when the adapter takes one, then Now Playing once the phone plays (`av/AutoPlay.kt`); the icon tap and
+  its template serve an adapter without `CAP_UI_URL`.
 
 ## 2026-12-01 deltas (loudness by speed in ten steps; T36)
 

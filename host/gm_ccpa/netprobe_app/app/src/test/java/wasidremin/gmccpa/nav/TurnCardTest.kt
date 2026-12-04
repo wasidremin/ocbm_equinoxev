@@ -130,6 +130,18 @@ class TurnCardTest {
         assertEquals("1:01:05", MediaCard.callTime(3_665_000))
     }
 
+    @Test fun theCallCardShowsTheCallersInitialsAndKeepsTheHandsetForANumber() {
+        assertEquals("SR", MediaCard.initials("Sam Rivera"))
+        assertEquals("SR", MediaCard.initials("  Sam  Lee   Rivera "))
+        assertEquals("M", MediaCard.initials("mom"))
+        assertEquals("SR", MediaCard.initials("Sam Rivera (Work)"))
+        assertEquals("W", MediaCard.initials("\u2764\uFE0F Wife"))
+        assertEquals("É", MediaCard.initials("élodie"))
+        assertNull(MediaCard.initials("+1 (555) 010-0100"))
+        assertNull(MediaCard.initials("   "))
+        assertNull(MediaCard.initials(null))
+    }
+
     @Test fun theDirectionToTakeIsDrawnEvenWhenItIsNotAmongTheOthers() {
         // As the car received it on 2026-11-11: status 2, highlight 45, and no 45 among the angles.
         val arrows = TurnCard.laneArrows(RouteGuidance.Lane(3, 2, listOf(0), 45))

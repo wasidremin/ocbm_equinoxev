@@ -55,12 +55,35 @@ object MediaCard {
         return if (s >= 3600) "${s / 3600}:${mmss.padStart(5, '0')}" else mmss
     }
 
+    /**
+     * Pure: the caller's initials for the call card, as the iPhone draws a contact with no photo:
+     * the first letter of the first and last words, one letter for a one-word name. Null when the
+     * name has no letter to show (a bare number), so the card keeps its handset.
+     *
+     * The card shows initials, not a photo, because no photo reaches the app: CallStateUpdate
+     * carries the name and number only, and the photo on CarPlay's call screen is drawn by the
+     * phone into the video (owner asked for the caller's picture, 2026-12-03).
+     */
+    fun initials(name: String?): String? {
+        // A word counts when its first letter or digit is a letter ("555-0100" does not), and a
+        // bracketed note is not a surname ("Sam Rivera (Work)" is SR).
+        val firsts = name?.trim()?.split(Regex("\\s+")).orEmpty().filterNot { it.startsWith("(") || it.startsWith("[") }.mapNotNull { word ->
+            word.codePoints().filter { Character.isLetterOrDigit(it) }.findFirst().orElse(-1).takeIf { Character.isLetter(it) }
+        }
+        if (firsts.isEmpty()) return null
+        val picked = if (firsts.size == 1) listOf(firsts[0]) else listOf(firsts.first(), firsts.last())
+        return picked.joinToString("") { String(Character.toChars(it)) }.uppercase()
+    }
+
     class View(ctx: Context) : android.view.View(ctx) {
         private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
         private val art = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
         private val bold = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { isFakeBoldText = true }
         private val plain = TextPaint(Paint.ANTI_ALIAS_FLAG)
+        private val monogram = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE; isFakeBoldText = true; textAlign = Paint.Align.CENTER
+        }
         private val r = RectF()
         private val clip = Path()
 
@@ -274,19 +297,17 @@ object MediaCard {
                 r.set(b.left, b.top, b.left + b.width, b.top + h)
                 canvas.drawRoundRect(r, h * 0.18f, h * 0.18f, fill)
             }
-            // A green disc with a handset: an arc with a heavier lump at each end.
+            // A green disc with the caller's initials, or a handset for a bare number.
             val d = h - pad * 2
             val cx = b.left + pad + d / 2f
             val cy = b.top + h / 2f
             fill.color = ClusterLayout.GREEN
             canvas.drawCircle(cx, cy, d / 2f, fill)
-            ring.color = Color.WHITE
-            ring.strokeWidth = d * 0.09f
-            r.set(cx - d * 0.26f, cy - d * 0.10f, cx + d * 0.26f, cy + d * 0.42f)
-            canvas.drawArc(r, 200f, 140f, false, ring)
-            ring.strokeWidth = d * 0.17f
-            canvas.drawArc(r, 200f, 22f, false, ring)
-            canvas.drawArc(r, 318f, 22f, false, ring)
+            val letters = initials(c.name)
+            if (letters != null) {
+                monogram.textSize = d * (if (letters.length > 1) 0.40f else 0.48f)
+                canvas.drawText(letters, cx, cy - (monogram.ascent() + monogram.descent()) / 2f, monogram)
+            } else drawHandset(canvas, cx, cy, d)
 
             val textLeft = b.left + pad + d + pad
             val textWidth = b.left + b.width - pad - textLeft
@@ -295,6 +316,17 @@ object MediaCard {
             val name = c.name?.trim()?.takeIf { it.isNotEmpty() } ?: "Phone call"
             canvas.drawText(ellipsized(name, bold, textWidth), textLeft, b.top + h * 0.44f, bold)
             canvas.drawText(callLine ?: "", textLeft, b.top + h * 0.72f, plain)
+        }
+
+        /** A handset: an arc with a heavier lump at each end. */
+        private fun drawHandset(canvas: Canvas, cx: Float, cy: Float, d: Float) {
+            ring.color = Color.WHITE
+            ring.strokeWidth = d * 0.09f
+            r.set(cx - d * 0.26f, cy - d * 0.10f, cx + d * 0.26f, cy + d * 0.42f)
+            canvas.drawArc(r, 200f, 140f, false, ring)
+            ring.strokeWidth = d * 0.17f
+            canvas.drawArc(r, 200f, 22f, false, ring)
+            canvas.drawArc(r, 318f, 22f, false, ring)
         }
     }
 }

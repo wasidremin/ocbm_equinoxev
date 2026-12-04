@@ -442,7 +442,7 @@ What the app does instead (`av/WheelCall.kt`, versionCode 233):
   dialer.
 
 **The car, 2026-11-07 to 11-18 (233–260; the uploaded logs, read 2026-11-21).**
-- *The adapter's half works.* The call pill's Answer and End reached the iPhone every time it was
+- *The adapter's half works.* The call pill's (removed 2026-12-03, T41) Answer and End reached the iPhone every time it was
   used: `telephony idx=1` or `idx=3 sent=true`, then iOS opened or closed the call's audio (2026-10-20,
   10-27, 11-03, 11-06, 11-12). On 11-12 the call audio started 0.3 s after Answer.
 - *No wheel phone key has been seen.* Three calls rang (11-08, 11-09, 11-12) and four were placed.

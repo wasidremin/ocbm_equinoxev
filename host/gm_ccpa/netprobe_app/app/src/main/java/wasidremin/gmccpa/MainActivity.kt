@@ -1438,6 +1438,7 @@ class MainActivity : Activity() {
                     // Preview-only wedge-slope override (rise/run) for slope-layout checks
                     // without the car; absent means the live cutout decides, as in production.
                     i.getStringExtra("call_preview")?.let { preview.putExtra("call_preview", it) }
+                    i.getStringExtra("call_name")?.let { preview.putExtra("call_name", it) }
                     if (i.getBooleanExtra("pane_preview", false)) preview.putExtra("pane_preview", true)
                     i.getStringExtra("pane_art")?.let { preview.putExtra("pane_art", it) }
                     if (i.getBooleanExtra("pane_hidden", false)) preview.putExtra("pane_hidden", true)
