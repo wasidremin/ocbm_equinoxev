@@ -1777,8 +1777,9 @@ icon the iPhone itself shows then), not CarPlay's own Wi-Fi, which is up for eve
 means.** In the car, the link shows while the car is on the hotspot and goes when it leaves it.
 
 `PhoneHotspot.isIphoneHotspot` (pure) reads the car's Wi-Fi addresses: an iPhone hands out
-172.20.10.0/28, so home Wi-Fi never lights it; the network's name needs the location permission, which
-the app does not ask for. `TopBarVehicleData` watches every Wi-Fi network (a `ConnectivityManager`
+172.20.10.0/28, so home Wi-Fi never lights it; the network's name is no help, as it is whatever the
+phone is called (corrected 2026-12-05: the first note said the app lacked the location permission to
+read it; it has it, for `gps/CarGps.kt`). `TopBarVehicleData` watches every Wi-Fi network (a `ConnectivityManager`
 callback on the main thread) and sets `GmTopBarView.phoneHotspot`; the bar draws two green links (iOS's
 system green) between the bell and the pin. Log, on change: `topbar: car Wi-Fi on an iPhone hotspot:
 yes|no`. Bench: `--es run topbar_preview --ez hotspot true`. *Verified:* `PhoneHotspotTest`, the app's

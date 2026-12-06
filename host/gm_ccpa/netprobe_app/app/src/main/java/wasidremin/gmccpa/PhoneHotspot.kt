@@ -4,8 +4,9 @@ package wasidremin.gmccpa
  * Whether the car's Wi-Fi is joined to an iPhone's Personal Hotspot, for the green link icon the
  * top bar shows then, as the iPhone's own status bar does (owner, 2026-12-04).
  *
- * The car has no way to read the network's name without the location permission, and an iPhone
- * hotspot announces nothing else to it; what marks one is its addresses: an iPhone hands out
+ * The network's name is no help (it is whatever the phone is called, and reading it needs the location
+ * permission on top), and an iPhone hotspot announces nothing else to the car; what marks one is its
+ * addresses: an iPhone hands out
  * 172.20.10.0/28 (itself at 172.20.10.1, mask 255.255.255.240), as reported across Apple's
  * community forums and DHCP captures, so home Wi-Fi never lights the icon. One forum report has
  * iOS 17.2 handing out 192.0.0.x instead; if the icon stays dark on the hotspot, the log line
