@@ -38,9 +38,9 @@ Adapter firmware installs it (T20); before that, or for the boot path, a bench i
 | T37 Equalizer | Built 2026-11-26 (Screen & Sound ▸ Sound, default Flat); unit tests and the emulator's drawing, not yet heard in the car |
 | T38 Turn alert on the driver display | New 2026-11-26, not started |
 | T39 Settings per iPhone | Built 2026-11-26 (the sound, the media pane, the screen layout); unit tests; not yet in the car |
-| T40 Own range and battery on the drive card | Built 2026-12-01 in place of the power line (Play 276), the fuel gauge 2026-12-03 (Play 277), the arrival on the gauge's row when docked 2026-12-04 (not yet published); unit tests and the emulator's drawing, not yet on the car |
+| T40 Own range and battery on the drive card | Built 2026-12-01 in place of the power line (Play 276), the fuel gauge 2026-12-03 (Play 277), the arrival on the gauge's row when docked 2026-12-04 (Play 278); unit tests and the emulator's drawing, not yet on the car |
 | T41 Calls on the rail; Spotify to Now Playing | Built 2026-12-03 (the call pill removed, the phone button green / red, the mic mutes, initials on the driver display; startup opens Spotify by URL, then Now Playing; Play 277); unit tests and the emulator's drawing, not yet on the car |
-| T42 The iPhone hotspot link on the top bar | Built 2026-12-04 (a green link in the top bar's right cluster while the car's Wi-Fi is on the iPhone's Personal Hotspot); unit tests and the emulator's preview, not yet on the car |
+| T42 The iPhone hotspot link on the top bar | Built 2026-12-04 (a green link in the top bar's right cluster while the car's Wi-Fi is on the iPhone's Personal Hotspot; Play 278); unit tests and the emulator's preview, not yet on the car |
 
 *Needs adapter firmware*
 

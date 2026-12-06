@@ -57,7 +57,7 @@ canonical control, box-autonomous page-on-boot) are **not** open items and are n
 ### GM app and the car (Equinox EV), re-checked 2026-11-26
 
 Car-side items. The owning document holds the detail; this list only says what is open. Play
-high-water mark: versionCode 277 (`4.0+call-rail-gauge`, 2026-12-03; `host/gm_ccpa/docs/14_LESSONS_LEARNED.md` §6).
+high-water mark: versionCode 278 (`4.0+hotspot-link`, 2026-12-05; `host/gm_ccpa/docs/14_LESSONS_LEARNED.md` §6).
 Re-checked 2026-11-26 against the car's uploads through 2026-11-26 00:49 UTC (app 269): each item's
 own log line counted; the closed ones are listed at the end of this section with that evidence.
 
@@ -95,8 +95,8 @@ own log line counted; the closed ones are listed at the end of this section with
   the final Park a mile or more on shows it again for the whole drive.
 - **The drive card's own range and battery (T40, built 2026-12-01, Play 276).** On a drive,
   the card's row under its line shows a fuel gauge, "N mi" and the battery to a tenth of a percent
-  (gauge since 2026-12-03, Play 277; docked, the battery on arrival on the same row since 2026-12-04, not yet
-  published). Compare the percentage
+  (gauge since 2026-12-03, Play 277; docked, the battery on arrival on the same row since 2026-12-04, Play
+  278). Compare the percentage
   once with the car's own (the app's is the energy over 84.59 kWh). Once a mile the log says
   `drive card: battery P%, range N m at R Wh/km, car's M m`; over a few cold drives, the card's range
   should fall about a mile per mile driven where the car's wanders (0.65 to 1.52 in October).
@@ -106,7 +106,7 @@ own log line counted; the closed ones are listed at the end of this section with
   other end hears silence. The driver display's call card shows the caller's initials. At startup the
   log should read `autoplay: open spotify by url sent=true`, then `autoplay: now playing by url sent=true`,
   and CarPlay should rest on Spotify's Now Playing.
-- **The iPhone hotspot link (T42, built 2026-12-04, not yet published).** With the car's Wi-Fi on the
+- **The iPhone hotspot link (T42, built 2026-12-04, Play 278).** With the car's Wi-Fi on the
   iPhone's Personal Hotspot, a green link shows in the top bar between the bell and the pin, and the log
   says `topbar: car Wi-Fi on an iPhone hotspot: yes`; on home Wi-Fi or the car's modem, no link.
 
