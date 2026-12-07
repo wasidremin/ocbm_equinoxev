@@ -1126,6 +1126,14 @@ connected, white with a slashed mic when muted, the way CarPlay's engaged toggle
 (`av/CallRail.kt`). Preview without a phone: `--es run topbar_preview --es call_preview
 ring|active|muted [--es call_name …]`, which also puts the call on the driver display's card.
 
+**Wi-Fi, not the iPhone's hotspot (2026-12-07, T42).** The right cluster shows a Wi-Fi fan, left of the
+pin, while the car is on any Wi-Fi network (`CarWifi`, watched in `TopBarVehicleData`). It replaced a green
+link meant for the iPhone's Personal Hotspot only, recognised by the hotspot's 172.20.10.0/28 addresses:
+on its first drive it logged `no` while the car's connection was Wi-Fi, and developers on Apple's forums
+report that since iOS 18 every hotspot client is given 192.0.0.2 instead. Telling a phone's hotspot from
+home Wi-Fi by address is guesswork against a range Apple does not document; the owner wanted only "on
+Wi-Fi", which needs no address at all.
+
 ---
 
 ## 16. CarPlay turn-by-turn in GM's cluster (T13: raised 2026-10-26, works on the car since 2026-10-27)

@@ -4,7 +4,6 @@ import android.car.Car
 import android.car.VehiclePropertyIds
 import android.car.hardware.property.CarPropertyManager
 import android.net.ConnectivityManager
-import android.net.LinkProperties
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
@@ -22,16 +21,11 @@ class TopBarVehicleData(private val view: GmTopBarView) {
     @Volatile private var stopped = false
     private var car: Car? = null
     private var lastVerdict: String? = null
-    /** The car's Wi-Fi networks, each with whether it is an iPhone's hotspot. Main thread only. */
-    private val wifi = HashMap<Network, Boolean>()
-    private var lastHotspot: Boolean? = null
+    /** The car's Wi-Fi networks that are up. Main thread only. */
+    private val wifi = CarWifi<Network>()
     private val wifiWatch = object : ConnectivityManager.NetworkCallback() {
-        override fun onLinkPropertiesChanged(network: Network, lp: LinkProperties) {
-            val v4 = lp.linkAddresses.mapNotNull { (it.address as? java.net.Inet4Address)?.address }
-            wifi[network] = PhoneHotspot.isIphoneHotspot(true, v4)
-            showHotspot()
-        }
-        override fun onLost(network: Network) { wifi.remove(network); showHotspot() }
+        override fun onAvailable(network: Network) { if (wifi.up(network)) showWifi() }
+        override fun onLost(network: Network) { if (wifi.lost(network)) showWifi() }
     }
 
     fun start() {
@@ -47,13 +41,12 @@ class TopBarVehicleData(private val view: GmTopBarView) {
             view.context.getSystemService(ConnectivityManager::class.java)?.registerNetworkCallback(
                 NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI).build(), wifiWatch, main)
         }.onFailure { log.w("topbar: Wi-Fi watch not registered (${it.javaClass.simpleName})") }
-        showHotspot()
+        showWifi()
     }
 
-    private fun showHotspot() {
-        val on = wifi.values.any { it }
-        if (on != lastHotspot) { lastHotspot = on; log.i("topbar: car Wi-Fi on an iPhone hotspot: ${if (on) "yes" else "no"}") }
-        if (!stopped) view.phoneHotspot = on || PhoneHotspot.bench
+    private fun showWifi() {
+        log.i("topbar: car on Wi-Fi: ${if (wifi.on) "yes" else "no"}")
+        if (!stopped) view.onWifi = wifi.on
     }
 
     private fun refresh() {
