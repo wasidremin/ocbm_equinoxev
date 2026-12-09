@@ -422,6 +422,25 @@ Settings and current behaviour: `host/gm_ccpa/docs/SETTINGS_AUDIT.md` and `host/
      at that picture the map opens unless GM last reported another page (`showAtSessionStart`);
      GM's `SERVICE_READY` resets that. To check on the car: after a walk-away the log has
      `opening the map window … (CarPlay's picture is up …)`.
+     **Covered seconds after it opened, GM's map page still selected (Play 278, 2026-12-07 22:21–22:27
+     UTC), fixed 2026-12-09, not yet seen on the car:** GM's map page was selected before CarPlay
+     connected; the map opened with CarPlay's first picture and GM covered it 6.6 s later with no page
+     event (the owner's account: the cluster "required a reset"). The app took the cover as GM's answer
+     and brought the cluster turns back. A route started in Apple Maps about 40 s later; 0.04 s after the
+     turns' `navigationStarted`, GM sent `FULL_MAP_SELECTED state=0` and moved to its side zone, so the
+     long-press at 22:26:54 was covered within a second; turning the Settings switch off and on did
+     nothing (it applied at the next connect). Picking GM's map page at 22:27:03 brought the map back,
+     and it ran to the end of the upload with none dropped. The radio and GM's cluster service did not
+     restart. Since 2026-11-10 no other window on record was covered within 20 s of opening, apart
+     from that long-press. So now (`DriverDisplay.tryAgainAfterCover`): a window
+     covered within 10 s of opening, GM's map page still the last one reported, is opened once more
+     3 s later, once a connect, within the 3 launches; the cluster turns stay off during the wait,
+     since turns starting would themselves move GM off its map page. And the switch turned back on
+     during a connect that declared the driver display reopens the map at once (`switchEffect`); while
+     it is off nothing opens the map, the long-press included (`mayOpen`). Emulator-checked on a
+     simulated display, covered by another app: one more try at 5.4 s and 6.2 s covers, none for a
+     second cover in the same session, a long-press during the wait cancelling it, the switch off and
+     on. Whether 3 s is long enough for whatever covered it on the car is the next drive's question.
      **What the 245 drive already answered (recorded 2026-11-12):** the phone accepts the pushed
      `extended` tier on this car's session (lane records arrived; the Equinox runs the AirPlay-tunnel
      arm, not the wired one), so lane guidance needs no box change. The highlight is carried only in

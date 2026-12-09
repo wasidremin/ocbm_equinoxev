@@ -1127,12 +1127,20 @@ connected, white with a slashed mic when muted, the way CarPlay's engaged toggle
 ring|active|muted [--es call_name …]`, which also puts the call on the driver display's card.
 
 **Wi-Fi, not the iPhone's hotspot (2026-12-07, T42).** The right cluster shows a Wi-Fi fan, left of the
-pin, while the car is on any Wi-Fi network (`CarWifi`, watched in `TopBarVehicleData`). It replaced a green
+pin, while the car is on any Wi-Fi network (an `ActiveSet` of networks, watched in `TopBarVehicleData`). It replaced a green
 link meant for the iPhone's Personal Hotspot only, recognised by the hotspot's 172.20.10.0/28 addresses:
 on its first drive it logged `no` while the car's connection was Wi-Fi, and developers on Apple's forums
 report that since iOS 18 every hotspot client is given 192.0.0.2 instead. Telling a phone's hotspot from
 home Wi-Fi by address is guesswork against a range Apple does not document; the owner wanted only "on
 Wi-Fi", which needs no address at all.
+
+**The microphone, repeated at the top (2026-12-09, T43).** Left of the Wi-Fi fan, a dark microphone on a
+green disc while CarPlay has the car's mic open (`av/CarMic`, fed by `MicUplink`'s capture thread). The
+owner asked to have "the little green microphone" moved up from the far bottom right. That one is
+Android's privacy indicator, drawn by GM's system bar for any recording; an ordinary app can neither move
+nor hide it, so the bar repeats it rather than replaces it. It follows this app's own recorders, not
+Android's list of every recording: the car may run recordings of its own (a hotword listener, say) that
+would keep a mirror of the whole list lit, and those are GM's indicator's business.
 
 ---
 

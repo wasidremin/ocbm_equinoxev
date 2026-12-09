@@ -29,6 +29,7 @@ class DriverDisplayActivity : Activity() {
     private var media: MediaCard.View? = null
     private var drive: DriveCard.View? = null
     private var surface: SurfaceView? = null
+    private var openedAt = 0L
 
     /** A capture of the driver display: [mapFrame] is false when CarPlay had not drawn a map frame yet. */
     class Shot(val bitmap: android.graphics.Bitmap, val mapFrame: Boolean)
@@ -90,6 +91,7 @@ class DriverDisplayActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         open = WeakReference(this)
+        openedAt = SystemClock.elapsedRealtime()
         window.addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
             WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
             WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -128,7 +130,7 @@ class DriverDisplayActivity : Activity() {
         if (!isFinishing && !isChangingConfigurations) {
             log.i("map window hidden on display ${display?.displayId} — closing it, the display is GM's again")
             finish()
-            DriverDisplay.onHidden()
+            DriverDisplay.onHidden(this, SystemClock.elapsedRealtime() - openedAt)
         }
     }
 

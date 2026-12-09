@@ -24,8 +24,9 @@ import java.util.Date
  * ([GROUP_GAP_FRAC]) holding the divider between the families. Left-justified.
  *
  * The right cluster is modelled on the car's own bar (measured from a photo):
- *  - Right cluster: profile initial in a dark circle, bell, "5G" over signal bars, a Wi-Fi fan
- *    while the car is on Wi-Fi ([CarWifi]), small pin, clock, outside temperature. Smaller than the tiles, centred vertically, and right-justified
+ *  - Right cluster: profile initial in a dark circle, bell, "5G" over signal bars, a green
+ *    microphone while CarPlay has the car's mic open ([wasidremin.gmccpa.av.CarMic]), a Wi-Fi fan
+ *    while the car is on Wi-Fi, small pin, clock, outside temperature. Smaller than the tiles, centred vertically, and right-justified
  *    flush to the picture's right edge (the live right inset).
  *
  * Panel shape comes from the driver's eight-point [outline] when one is saved: tiles shrink only
@@ -53,8 +54,15 @@ class GmTopBarView(ctx: Context) : View(ctx) {
         set(v) { field = v; invalidate() }
     var networkLabel: String = "5G"
         set(v) { field = v; invalidate() }
-    /** The car is on Wi-Fi, home or the phone's hotspot ([CarWifi]): the Wi-Fi fan, left of the pin. */
+    /** The car is on Wi-Fi, home or the phone's hotspot: the Wi-Fi fan, left of the pin. */
     var onWifi: Boolean = false
+        set(v) { if (field != v) { field = v; invalidate() } }
+    /**
+     * CarPlay has the car's mic open ([wasidremin.gmccpa.av.CarMic]): a green microphone, left of the
+     * Wi-Fi fan, so the clock and the icons right of it keep their places as it comes and goes
+     * (unless the cluster has to shrink to fit).
+     */
+    var onMic: Boolean = false
         set(v) { if (field != v) { field = v; invalidate() } }
     /** Which tile to ring, or null. */
     var selected: BarTarget? = null
@@ -94,6 +102,7 @@ class GmTopBarView(ctx: Context) : View(ctx) {
     private val textCol = 0xFFE9EDF4.toInt()
     private val hairline = 0xFF2E6BD8.toInt()     // bottom divider
     private val avatarFill = 0xFF2A2F3A.toInt()
+    private val micGreen = 0xFF3DDC84.toInt()     // the green of Android's microphone indicator
 
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -154,6 +163,7 @@ class GmTopBarView(ctx: Context) : View(ctx) {
         temperature?.let { natural += text.measureText(it) + h * 0.30f }
         if (signalBars >= 0) natural += baseSignalW + h * 0.26f
         if (onWifi) natural += baseSmall + h * 0.22f
+        if (onMic) natural += baseSmall + h * 0.22f
 
         // ---- traced glass, in bar coordinates ----
         val glass = outline
@@ -242,6 +252,12 @@ class GmTopBarView(ctx: Context) : View(ctx) {
             if (onWifi) {
                 drawWifi(c, x - small / 2, mid, small)
                 x -= small + h * 0.22f * fit
+            }
+
+            if (onMic) {
+                drawMic(c, x - small / 2, mid, small)
+                x -= small + h * 0.22f * fit
+                stroke.color = iconCol; fill.color = iconCol
             }
 
             if (signalBars >= 0) {
@@ -336,6 +352,27 @@ class GmTopBarView(ctx: Context) : View(ctx) {
         }
         c.drawCircle(cx, ay, s * 0.08f, fill)
         stroke.strokeWidth = old
+    }
+
+    /**
+     * A microphone, dark, on a green disc: the look of Android's own indicator for the same
+     * recording, which GM draws at the far bottom right of the screen.
+     */
+    private fun drawMic(c: Canvas, cx: Float, cy: Float, s: Float) {
+        val oldW = stroke.strokeWidth
+        fill.color = micGreen
+        c.drawCircle(cx, cy, s * 0.50f, fill)
+        fill.color = bgTop
+        stroke.color = bgTop
+        // The capsule, its cradle, the stem and the foot.
+        r.set(cx - s * 0.11f, cy - s * 0.30f, cx + s * 0.11f, cy + s * 0.08f)
+        c.drawRoundRect(r, s * 0.11f, s * 0.11f, fill)
+        stroke.strokeWidth = s * 0.06f
+        r.set(cx - s * 0.20f, cy - s * 0.16f, cx + s * 0.20f, cy + s * 0.16f)
+        c.drawArc(r, 0f, 180f, false, stroke)
+        c.drawLine(cx, cy + s * 0.16f, cx, cy + s * 0.27f, stroke)
+        c.drawLine(cx - s * 0.10f, cy + s * 0.27f, cx + s * 0.10f, cy + s * 0.27f, stroke)
+        stroke.strokeWidth = oldW
     }
 
     private fun drawBell(c: Canvas, cx: Float, cy: Float, s: Float) {

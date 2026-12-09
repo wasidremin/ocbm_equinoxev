@@ -21,11 +21,21 @@ class TopBarVehicleData(private val view: GmTopBarView) {
     @Volatile private var stopped = false
     private var car: Car? = null
     private var lastVerdict: String? = null
-    /** The car's Wi-Fi networks that are up. Main thread only. */
-    private val wifi = CarWifi<Network>()
+    /**
+     * The car's Wi-Fi networks that are up, any Wi-Fi (owner, 2026-12-07: home or the phone's hotspot,
+     * either will do). Nothing reads addresses or names: the iPhone-hotspot link it replaced (Play
+     * 278) keyed on 172.20.10.0/28, and since iOS 18 hotspot clients are reportedly given 192.0.0.2.
+     * Main thread only.
+     */
+    private val wifi = ActiveSet<Network>()
     private val wifiWatch = object : ConnectivityManager.NetworkCallback() {
-        override fun onAvailable(network: Network) { if (wifi.up(network)) showWifi() }
-        override fun onLost(network: Network) { if (wifi.lost(network)) showWifi() }
+        override fun onAvailable(network: Network) { if (wifi.add(network)) showWifi() }
+        override fun onLost(network: Network) { if (wifi.remove(network)) showWifi() }
+    }
+    /** [wasidremin.gmccpa.av.CarMic] calls it once at [start], then only on a change. */
+    private val micWatch: (Boolean) -> Unit = { on ->
+        log.i("topbar: car mic open for CarPlay: ${if (on) "yes" else "no"}")
+        if (!stopped) view.onMic = on
     }
 
     fun start() {
@@ -42,11 +52,12 @@ class TopBarVehicleData(private val view: GmTopBarView) {
                 NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI).build(), wifiWatch, main)
         }.onFailure { log.w("topbar: Wi-Fi watch not registered (${it.javaClass.simpleName})") }
         showWifi()
+        wasidremin.gmccpa.av.CarMic.watch(micWatch)
     }
 
     private fun showWifi() {
-        log.i("topbar: car on Wi-Fi: ${if (wifi.on) "yes" else "no"}")
-        if (!stopped) view.onWifi = wifi.on
+        log.i("topbar: car on Wi-Fi: ${if (wifi.any) "yes" else "no"}")
+        if (!stopped) view.onWifi = wifi.any
     }
 
     private fun refresh() {
@@ -78,6 +89,7 @@ class TopBarVehicleData(private val view: GmTopBarView) {
 
     fun stop() {
         stopped = true
+        wasidremin.gmccpa.av.CarMic.unwatch(micWatch)
         runCatching { view.context.getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(wifiWatch) }
         io.execute { runCatching { car?.disconnect() }; car = null }
         io.shutdown()

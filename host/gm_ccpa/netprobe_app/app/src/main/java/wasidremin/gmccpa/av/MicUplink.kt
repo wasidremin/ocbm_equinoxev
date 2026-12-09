@@ -322,6 +322,7 @@ class MicUplink(
                     val why = if (source == MediaRecorder.AudioSource.VOICE_RECOGNITION) " (we hold the assistant role)" else ""
                     log.i("capturing $sourceName$why ${rate}Hz ${channels}ch, ${chunk}B/chunk (capture #$capture)")
                     SessionTrace.Board.up(BOARD, "gate OPEN — capturing $sourceName ${rate}Hz ${channels}ch, ${chunk}B/${CHUNK_MS}ms")
+                    CarMic.opened()
                 }
                 val n = pump(r, buf, chunk, level) ?: return   // null: the gate closed normally
                 runCatching { r.stop() }; runCatching { r.release() }   // deliberate: replaced or given up
@@ -347,6 +348,7 @@ class MicUplink(
         } finally {
             reportLevel(capture, sourceName, level, rec)   // before stop(): the silenced flag needs a live recorder
             rec?.let { runCatching { it.stop() }; runCatching { it.release() } }   // deliberate: teardown
+            CarMic.closed()
         }
     }
 

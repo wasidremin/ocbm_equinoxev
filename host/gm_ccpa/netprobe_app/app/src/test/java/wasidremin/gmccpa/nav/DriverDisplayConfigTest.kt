@@ -1,6 +1,7 @@
 package wasidremin.gmccpa.nav
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -110,6 +111,44 @@ class DriverDisplayConfigTest {
         // Outside the screen, or without one, is refused before the wire.
         assertNotNull(runCatching { VehicleConfigSpec(cluster = PixelSize(2000, 810), clusterSafe = PixelRect(800, 0, 1300, 810)) }.exceptionOrNull())
         assertNotNull(runCatching { VehicleConfigSpec(clusterSafe = PixelRect(0, 0, 100, 100)) }.exceptionOrNull())
+    }
+
+    /**
+     * 2026-12-07 22:21: GM covered the map 6.6 s after it opened, its map page still selected, and the
+     * map stayed off for 5½ minutes. Such a cover gets one more try; nothing else does.
+     */
+    @Test fun anEarlyCoverOnGmsMapPageGetsOneMoreTry() {
+        assertTrue(DriverDisplay.tryAgainAfterCover(shownMs = 6_600, offMapPage = false, triedThisSession = false, launches = 1))
+        // The long-press covers with the driver on another page come ~1 s in; GM reports that page.
+        assertFalse(DriverDisplay.tryAgainAfterCover(shownMs = 1_100, offMapPage = true, triedThisSession = false, launches = 1))
+        // Once a session, so GM and the app cannot take turns.
+        assertFalse(DriverDisplay.tryAgainAfterCover(shownMs = 6_600, offMapPage = false, triedThisSession = true, launches = 2))
+        // A map that ran a while was taken back on purpose.
+        assertFalse(DriverDisplay.tryAgainAfterCover(shownMs = DriverDisplay.EARLY_COVER_MS, offMapPage = false, triedThisSession = false, launches = 1))
+        assertFalse(DriverDisplay.tryAgainAfterCover(shownMs = 120_000, offMapPage = false, triedThisSession = false, launches = 1))
+        // Never past the session's launches.
+        assertFalse(DriverDisplay.tryAgainAfterCover(shownMs = 6_600, offMapPage = false, triedThisSession = false, launches = 3))
+    }
+
+    /** 2026-12-07 22:25:39–43: the owner turned the switch off and on to get the map back, and nothing happened. */
+    @Test fun theSwitchTurnedBackOnDuringTheConnectThatDeclaredItOpensTheMapAtOnce() {
+        assertEquals(DriverDisplay.SwitchEffect.OPEN_NOW, DriverDisplay.switchEffect(on = true, declared = true, sessionUp = true))
+        assertEquals(DriverDisplay.SwitchEffect.AT_NEXT_PICTURE, DriverDisplay.switchEffect(on = true, declared = true, sessionUp = false))
+        // Off at the connect: no cluster stream was declared, so nothing can show until the next one.
+        assertEquals(DriverDisplay.SwitchEffect.NEXT_CONNECT, DriverDisplay.switchEffect(on = true, declared = false, sessionUp = true))
+        assertEquals(DriverDisplay.SwitchEffect.CLOSE_NOW, DriverDisplay.switchEffect(on = false, declared = true, sessionUp = true))
+    }
+
+    /**
+     * Turned off mid-drive, the declaration stays for the session; nothing may open the map until the
+     * switch is on again (before 2026-12-09, CarPlay coming back to the front from Settings would have).
+     */
+    @Test fun aSwitchedOffMapNeverOpens() {
+        assertTrue(DriverDisplay.mayOpen(enabled = true, declared = true, alreadyOpen = false, launches = 0))
+        assertFalse(DriverDisplay.mayOpen(enabled = false, declared = true, alreadyOpen = false, launches = 0))
+        assertFalse(DriverDisplay.mayOpen(enabled = true, declared = false, alreadyOpen = false, launches = 0))
+        assertFalse(DriverDisplay.mayOpen(enabled = true, declared = true, alreadyOpen = true, launches = 0))
+        assertFalse(DriverDisplay.mayOpen(enabled = true, declared = true, alreadyOpen = false, launches = 3))
     }
 
     /** 2026-11-09 12:12:04: GM's side zone opening reopened the map, and GM hid it 1.2 s later. */

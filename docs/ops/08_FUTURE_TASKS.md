@@ -41,6 +41,7 @@ Adapter firmware installs it (T20); before that, or for the boot path, a bench i
 | T40 Own range and battery on the drive card | Built 2026-12-01 in place of the power line (Play 276), the fuel gauge 2026-12-03 (Play 277), the arrival on the gauge's row when docked 2026-12-04 (Play 278); unit tests and the emulator's drawing, not yet on the car |
 | T41 Calls on the rail; Spotify to Now Playing | Built 2026-12-03 (the call pill removed, the phone button green / red, the mic mutes, initials on the driver display; startup opens Spotify by URL, then Now Playing; Play 277); unit tests and the emulator's drawing, not yet on the car |
 | T42 The Wi-Fi icon on the top bar | Built 2026-12-04 as an iPhone-hotspot link (Play 278), which stayed dark in the car; changed 2026-12-07 to a Wi-Fi icon for any Wi-Fi; unit tests and the emulator, not yet on the car |
+| T43 The microphone on the top bar | Built 2026-12-09: a green microphone left of the Wi-Fi icon while CarPlay has the car's mic open; unit tests and the emulator's drawing, not yet on the car |
 
 *Needs adapter firmware*
 
@@ -1780,7 +1781,7 @@ no` while the app's connection was Wi-Fi. The rule recognised the hotspot by its
 not matter, show Wi-Fi. **Done means.** In the car, the icon shows while the car is on any Wi-Fi network
 and goes when it leaves the last one.
 
-`CarWifi` (pure) holds the Wi-Fi networks that are up; `TopBarVehicleData` feeds it from a
+`ActiveSet` (pure; `CarWifi` until 2026-12-09, shared with T43 since) holds the Wi-Fi networks that are up; `TopBarVehicleData` feeds it from a
 `ConnectivityManager` callback for Wi-Fi networks on the main thread and sets `GmTopBarView.onWifi`, which
 draws the usual Wi-Fi fan in the cluster's icon colour, left of the pin. No address or network name is
 read. Log, on change: `topbar: car on Wi-Fi: yes|no`. The bench flag `--ez hotspot` went with the old rule:
@@ -1788,6 +1789,25 @@ the emulator has its own Wi-Fi, and `adb shell svc wifi disable|enable` shows bo
 `CarWifiTest` (a handover from home Wi-Fi to the hotspot never turns it off), the app's 686 tests; the
 emulator's top bar (`topbar_preview`): the fan on its Wi-Fi, gone with `svc wifi disable` and back with
 `enable`, the log following each time. *Not yet:* the car.
+
+## T43. The microphone on the top bar (raised and built 2026-12-09)
+
+**Raised.** The owner, 2026-12-09: the little green microphone that shows while the mic is in use sits at
+the far bottom right of the screen, and would be better in the top bar beside the Wi-Fi icon. That green
+microphone is Android's privacy indicator, drawn by GM's system bar for any app recording; the app cannot
+move or hide it, so the top bar repeats it. **Done means.** In the car, a green microphone shows in the
+top bar while Siri or a call has the car's mic open, and goes when it closes.
+
+`MicUplink`'s capture thread reports when its recorder is recording and when it stops
+(`av/CarMic.opened()` / `closed()`, keyed by the thread, so a recorder stuck in `AudioRecord.read` beside
+the next gate's keeps the icon on until both close); `CarMic` holds them in an `ActiveSet` and tells
+`TopBarVehicleData` on the main thread, which sets `GmTopBarView.onMic`: a dark microphone on a green disc,
+left of the Wi-Fi fan, so the clock and the icons right of it keep their places. Only this app's
+recordings light it: GM's own voice features still show only GM's indicator. Log, on change: `topbar: car
+mic open for CarPlay: yes|no`. Bench: `topbar_preview --ez mic true`. *Verified:* `ActiveSetTest` (the
+stuck-recorder case, a capture that never opened), the app's 691 tests; the emulator's top bar with the mic
+on and off (the Wi-Fi fan, pin, clock and temperature do not move). *Not yet:* the car, and the real
+capture lighting it (the emulator has no adapter to open the gate).
 
 ## Left off this plan
 

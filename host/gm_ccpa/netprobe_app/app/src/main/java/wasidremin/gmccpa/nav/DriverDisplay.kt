@@ -164,15 +164,67 @@ object DriverDisplay {
         ClusterNav.onDriverDisplayChanged(why)
     }
 
-    /** Main thread. The window was hidden: GM has the driver display until the map is opened again. */
-    fun onHidden() {
+    /**
+     * Main thread. The window was hidden [shownMs] after it opened: GM has the driver display until
+     * the map is opened again, unless this was an early cover that gets one more try
+     * ([tryAgainAfterCover]); the cluster turns stay off until that try has its answer, because
+     * turns starting now would themselves take GM off its map page (2026-12-07 22:22:14, 0.04 s
+     * after `navigationStarted`).
+     */
+    fun onHidden(ctx: Context, shownMs: Long) {
         val left = mapWantedUntil - SystemClock.elapsedRealtime()
         if (left > 0) {
             log.i("map window covered after the long-press — the cluster turns stay off up to ${left / 1000}s so GM's map page can be picked")
             return
         }
+        if (tryAgainAfterCover(shownMs, offMapPage, coverRetried, launches)) {
+            coverRetried = true
+            retryFrom = ctx.applicationContext
+            log.i("map window covered ${"%.1f".format(java.util.Locale.US, shownMs / 1000.0)}s after it opened, GM's map page " +
+                "still the last one reported — one more try in ${RETRY_AFTER_COVER_MS / 1000}s; the cluster turns stay off until then")
+            main.removeCallbacks(retryAfterCover)
+            main.postDelayed(retryAfterCover, RETRY_AFTER_COVER_MS)
+            return
+        }
         setYielded(true, "GM took the driver display back")
     }
+
+    /**
+     * A window GM covers within this long of opening, while its map page is still the last page it
+     * reported, is opened once more ([onHidden]). 2026-12-07 22:21 UTC (Play 278): the map opened
+     * with CarPlay's first picture, GM's map page selected since before CarPlay connected; GM
+     * covered it 6.6 s later with no page event, and the app, taking that as GM's answer, left the
+     * display to GM until the owner picked the map page again 5½ minutes later. Ten seconds takes
+     * in that cover with room; a cover with the driver on another page comes about 1 s after the
+     * window opens (the long-presses of 2026-11-09 evening and 2026-12-07 22:26:56).
+     */
+    internal const val EARLY_COVER_MS = 10_000L
+    /** The wait before the one more try. A guess (GM's own map was likely still starting); not yet seen on the car. */
+    private const val RETRY_AFTER_COVER_MS = 3_000L
+    /** This session's one more try is spent. */
+    @Volatile private var coverRetried = false
+    private var retryFrom: Context? = null
+    private val retryAfterCover = Runnable {
+        val from = retryFrom ?: return@Runnable
+        // The map page picked meanwhile already brought it back.
+        if (DriverDisplayActivity.isOpen()) return@Runnable
+        val stop = when {
+            !enabled -> "turned off in Settings"
+            offMapPage -> "GM reported another page meanwhile"
+            !wasidremin.gmccpa.ocbm.AdapterSession.sessionUp -> "CarPlay is down"
+            else -> null
+        }
+        if (stop == null && show(from, "one more try after GM covered it early")) return@Runnable
+        setYielded(true, "GM took the driver display back (${stop ?: "the second try did not open"})")
+    }
+
+    /**
+     * Pure: whether a window GM covered [shownMs] after it opened is opened once more: covered
+     * within [EARLY_COVER_MS], GM's map page still the last page it reported ([offMapPage] false),
+     * the session's one more try not spent, and a launch left this session.
+     */
+    internal fun tryAgainAfterCover(shownMs: Long, offMapPage: Boolean, triedThisSession: Boolean, launches: Int): Boolean =
+        shownMs in 0 until EARLY_COVER_MS && !offMapPage && !triedThisSession && launches < LAUNCHES_PER_SESSION
 
     /**
      * After the long-press ([reopen]), a covered window does not bring the turns back until this
@@ -198,13 +250,42 @@ object DriverDisplay {
         loaded = true
     }
 
+    /** Main thread (Settings). */
     fun setEnabled(ctx: Context, on: Boolean) {
         load(ctx)
         enabled = on
         ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_ENABLED, on).apply()
-        log.i("driver display map ${if (on) "ON" else "off"} (Settings; applies at the next connect)")
+        val effect = switchEffect(on, declared = display != null && size != null, sessionUp = wasidremin.gmccpa.ocbm.AdapterSession.sessionUp)
+        log.i("driver display map ${if (on) "ON" else "off"} (Settings; " + when (effect) {
+            SwitchEffect.CLOSE_NOW -> "the map closes now"
+            SwitchEffect.OPEN_NOW -> "this connect declared the driver display, so the map opens now"
+            SwitchEffect.AT_NEXT_PICTURE -> "the map opens with CarPlay's next picture"
+            SwitchEffect.NEXT_CONNECT -> "applies at the next connect"
+        } + ")")
         ClusterNav.onDriverDisplayChanged()
-        if (!on) DriverDisplayActivity.closeOpen("turned off in Settings")
+        when (effect) {
+            SwitchEffect.CLOSE_NOW -> { main.removeCallbacks(retryAfterCover); DriverDisplayActivity.closeOpen("turned off in Settings") }
+            SwitchEffect.OPEN_NOW -> reopen(ctx, "turned on in Settings")
+            SwitchEffect.AT_NEXT_PICTURE, SwitchEffect.NEXT_CONNECT -> Unit
+        }
+    }
+
+    internal enum class SwitchEffect { CLOSE_NOW, OPEN_NOW, AT_NEXT_PICTURE, NEXT_CONNECT }
+
+    /**
+     * Pure: what the Settings switch turned [on] does during a drive. The map can only go where this
+     * connect [declared] the driver display, and only a connect with the switch on declares it. So
+     * switched back on during that connect it opens the map at once, as the long-press does
+     * ([reopen]); with CarPlay down it waits for the next picture; and switched on after a connect
+     * made with it off, it waits for the next connect. Before 2026-12-09 a switch turned back on
+     * always waited for the next connect: on 2026-12-07 at 22:25:39–43 UTC the owner turned it off
+     * and on to get the map back, and nothing happened.
+     */
+    internal fun switchEffect(on: Boolean, declared: Boolean, sessionUp: Boolean): SwitchEffect = when {
+        !on -> SwitchEffect.CLOSE_NOW
+        !declared -> SwitchEffect.NEXT_CONNECT
+        sessionUp -> SwitchEffect.OPEN_NOW
+        else -> SwitchEffect.AT_NEXT_PICTURE
     }
 
     /** What Settings shows under the switch. */
@@ -214,7 +295,7 @@ object DriverDisplay {
         val where = if (found == null) "No driver display this app may open a window on was found."
             else "Driver display found: ${found.width}×${found.height}."
         return "Experimental. CarPlay's own feed for the driver display (Apple Maps), with this app's cards over it, from " +
-            "the next connect. GM's own map can take " +
+            "the next connect (at once if it was on when CarPlay connected). GM's own map can take " +
             "the display back; long-press the glass right of CarPlay to show CarPlay's again. Turn-by-turn in the " +
             "cluster pauses while this is on. $where"
     }
@@ -276,6 +357,7 @@ object DriverDisplay {
     fun onSubscribe(declared: PixelSize?) {
         size = declared
         launches = 0
+        coverRetried = false
         firstFrameLogged = false
         setYielded(declared == null, if (declared == null) "no driver display this session" else "the map is declared on the driver display")
         if (declared == null) display = null
@@ -283,11 +365,12 @@ object DriverDisplay {
     }
 
     /**
-     * Main thread. The owner asked for the map back (a long-press on the strip right of CarPlay):
-     * open the window again after GM took the display back, at most once every two seconds.
+     * Main thread. The owner asked for the map back (a long-press on the strip right of CarPlay, or
+     * the Settings switch turned back on, [switchEffect]): open the window again after GM took the
+     * display back, at most once every two seconds.
      */
     fun reopen(from: Context, why: String) {
-        if (display == null || size == null) {
+        if (!enabled || display == null || size == null) {
             log.i("map not reopened ($why) — ${if (!enabled) "the setting is off" else "no driver display this session"}")
             return
         }
@@ -303,11 +386,19 @@ object DriverDisplay {
     }
     @Volatile private var lastReopenAt = 0L
 
-    /** Main thread. Open the window on the driver display unless it is already open. */
-    fun show(from: Context, why: String) {
-        val d = display ?: return
-        if (size == null || DriverDisplayActivity.isOpen()) return
-        if (launches >= LAUNCHES_PER_SESSION) return
+    /**
+     * Pure: whether [show] may open the window: the switch on, the display declared this connect, no
+     * window open, a launch left. The switch matters on its own because turned off mid-drive the
+     * declaration stays for the session, and until 2026-12-09 CarPlay coming back to the front (as
+     * after leaving Settings) would have opened the map again.
+     */
+    internal fun mayOpen(enabled: Boolean, declared: Boolean, alreadyOpen: Boolean, launches: Int): Boolean =
+        enabled && declared && !alreadyOpen && launches < LAUNCHES_PER_SESSION
+
+    /** Main thread. Open the window on the driver display ([mayOpen]); true when it was asked to open. */
+    fun show(from: Context, why: String): Boolean {
+        val d = display ?: return false
+        if (!mayOpen(enabled, declared = size != null, alreadyOpen = DriverDisplayActivity.isOpen(), launches = launches)) return false
         launches++
         val intent = Intent(from, DriverDisplayActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         val wasYielded = yielded
@@ -315,16 +406,20 @@ object DriverDisplay {
             val am = from.getSystemService(ActivityManager::class.java)
             if (am?.isActivityStartAllowedOnDisplay(from, d.id, intent) != true) {
                 log.w("window on display ${d.id} refused now ($why)")
-                return
+                return false
             }
             // The cluster turns end before the window opens: GM takes the driver display for its own
             // map while an app is navigating (2026-11-08 16:14:33, 0.6 s after navigationStarted).
             setYielded(false, "opening the map on the driver display")
             from.startActivity(intent, ActivityOptions.makeBasic().setLaunchDisplayId(d.id).toBundle())
             log.i("opening the map window on display ${d.id} ($why, launch $launches of $LAUNCHES_PER_SESSION)")
+            // Whatever opened it, a pending one more try ([onHidden]) is moot now.
+            main.removeCallbacks(retryAfterCover)
+            return true
         } catch (e: Exception) {
             log.w("opening the map window on display ${d.id} failed: ${e.javaClass.simpleName}: ${e.message}")
             setYielded(wasYielded, "the map window did not open")
+            return false
         }
     }
 
@@ -421,6 +516,8 @@ object DriverDisplay {
      */
     fun endSession(why: String) {
         launches = 0
+        coverRetried = false
+        main.removeCallbacks(retryAfterCover)
         firstFrameLogged = false
         DriverDisplayActivity.closeOpen(why)
     }
@@ -429,6 +526,7 @@ object DriverDisplay {
     fun close(why: String) {
         size = null
         display = null
+        main.removeCallbacks(retryAfterCover)
         DriverDisplayActivity.closeOpen(why)
     }
 

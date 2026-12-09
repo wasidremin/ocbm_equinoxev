@@ -240,6 +240,7 @@ class CarPlayActivity : Activity() {
                 root.addView(bar, android.widget.FrameLayout.LayoutParams(-1, barH, Gravity.TOP))
                 topBar = bar
                 topBarData = wasidremin.gmccpa.TopBarVehicleData(bar).also { it.start() }
+                if (previewOnly && intent.getBooleanExtra("mic_preview", false)) bar.onMic = true
                 log.i("topbar: attached height=${strip}px (on-screen ${barH}px at scale=${windowFitScale}); clock follows system 12/24h setting")
             } else {
                 val lp = bar.layoutParams as android.widget.FrameLayout.LayoutParams

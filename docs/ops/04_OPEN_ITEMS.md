@@ -109,6 +109,17 @@ own log line counted; the closed ones are listed at the end of this section with
 - **The Wi-Fi icon (T42, changed 2026-12-07).** On home Wi-Fi or the phone's hotspot, a Wi-Fi fan shows
   in the top bar left of the pin and the log says `topbar: car on Wi-Fi: yes`; on the car's modem or with
   no connection, no icon. (Play 278's iPhone-hotspot link stayed dark in the car and is gone.)
+- **The microphone on the top bar (T43, built 2026-12-09).** While Siri listens or a call is up, a green
+  microphone shows in the top bar left of the Wi-Fi icon, with GM's own green indicator still at the bottom
+  right, and the log says `topbar: car mic open for CarPlay: yes`; it goes when Siri or the call ends.
+- **The driver display after an early cover (2026-12-09).** On 2026-12-07 GM covered the map 6.6 s after
+  it opened, with its map page still selected, and the map stayed off for 5½ minutes. Now such a cover is
+  answered once per connect: the log says `map window covered N s after it opened … one more try in 3s`,
+  then `opening the map window … (one more try after GM covered it early, launch 2 of 3)`. To see: whether
+  the second window stays (if GM covers it too, the wait may need to be longer). Also new: turning
+  "CarPlay on the driver display" off and on during a drive brings the map back at once (`map ON
+  (Settings; this connect declared the driver display, so the map opens now)`); before, it waited for the
+  next connect. Emulator-checked on a simulated display; not yet on the car.
 
 - **Connection state, log hand-off and lyrics with no artist (2026-11-27, Play 274).** In
   the car, off Wi-Fi: Settings ▸ Advanced's data row starts "No connection now", and Upload logs says
