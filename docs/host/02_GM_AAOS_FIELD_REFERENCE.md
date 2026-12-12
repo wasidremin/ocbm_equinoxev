@@ -239,6 +239,15 @@ speaks OCBM.
 - His cluster path is the Car App Library (`NavigationManager.updateTrip()` through the Templates Host),
   bootstrapped by launching a hidden `CarAppActivity` — the one-second flash. The GM app ports it
   (Unlicense code: maneuver table, trip shape, session); see `host/gm_ccpa/docs/14_LESSONS_LEARNED.md` §16 (T13).
+  **On the Equinox that screen is black, and it can be left in front** (Play 279, 2026-12-11): the
+  car woke at 05:42 with it on top, the driver looked at it for 52 s with CarPlay not connecting,
+  and left it at 05:43:13 (`CarApp.Act: Failed to take snapshot of the surface view`, then
+  `Unbinding from … ClusterNavService` and `nav: session destroyed after 1 trip updates`). What
+  put it there was before the hour uploaded; the session behind it had been bound since then. From
+  2026-12-12 the app covers it with its own screen whenever it is in front 2.5 s after a bootstrap
+  launched it, or with no bootstrap behind it, at once (`nav/HiddenScreen.kt`; the log says
+  `nav: the hidden car-app screen was still in front …`). Emulator: opened with no bootstrap, it was
+  covered by the main screen as soon as it resumed. Not yet on the car.
 - AA frames over a hard-coded **512 KB** were dropped → pixelation with satellite view; fixed by
   raising the cap (p.24, Jun 2026). Our pipeline should not have a similar cap.
 - USB **ZLP** stall on the stock adapter with certain metadata (album art / three specific Apple Music

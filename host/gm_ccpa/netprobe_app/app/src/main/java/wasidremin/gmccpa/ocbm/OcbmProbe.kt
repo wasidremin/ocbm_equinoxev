@@ -94,7 +94,7 @@ class OcbmProbe(context: Context) {
      * Cancels an in-flight [awaitClaimable] from OFF the `ops` thread.
      *
      * [runAll] is a blocking `ops.submit{}.get()`, and `awaitClaimable` inside it waits up to
-     * [CLAIM_WAIT_MS] (ten minutes). Every UI command in MainActivity shares ONE command executor,
+     * [CLAIM_WAIT_MS] (ten minutes with the screen on, any time in the dark). Every UI command in MainActivity shares ONE command executor,
      * and [stop] itself was `ops.submit { stopLocked() }.get()` -- i.e. it queued behind the very
      * task it needed to cancel. Start with no adapter attached and Start, Stop, Recover, the
      * credentials screen and every `--es run` verb were dead for ten minutes with the UI still
@@ -743,7 +743,10 @@ class OcbmProbe(context: Context) {
 
         /** How often the permission dialog may be re-raised. Rarely, so this is never a dialog storm. */
         const val REQUEST_INTERVAL_MS = 30_000L
-        /** Overall patience. Long enough to cover walking to the vehicle and replugging. */
+        /**
+         * Overall patience, counted with the screen on only ([LitClock]). Long enough to cover walking
+         * to the vehicle and replugging.
+         */
         const val CLAIM_WAIT_MS = 10 * 60_000L
         /** How finely [awaitClaimable] slices its sleep so a stop is observed promptly. */
         const val ABORT_SLICE_MS = 250L
@@ -834,7 +837,8 @@ class OcbmProbe(context: Context) {
         // the watch and raised the dialog; a second arm does not clear a grant that landed.
         UsbBulkTransport.armPermissionWatch(ctx)
         try {
-        val deadline = android.os.SystemClock.elapsedRealtime() + CLAIM_WAIT_MS
+        val litClock = LitClock()
+        var screenWasOn: Boolean? = null
         val startedAt = android.os.SystemClock.elapsedRealtime()
         claimAbort = false
         // The attach path requests before this loop runs. Honour that so we do not raise a
@@ -849,7 +853,17 @@ class OcbmProbe(context: Context) {
         val usbHost = ctx.packageManager.hasSystemFeature(PackageManager.FEATURE_USB_HOST)
         sink("USB host feature=$usbHost uid=${Process.myUid()} user=${Process.myUid() / 100_000}")
         sink("usb bridge: ${UsbBridge.describe(ctx)}")
-        while (android.os.SystemClock.elapsedRealtime() < deadline) {
+        while (true) {
+            val screenOn = UsbBulkTransport.isDisplayOn(ctx)
+            val litMs = litClock.look(android.os.SystemClock.elapsedRealtime(), screenOn)
+            if (screenOn != screenWasOn) {
+                if (screenWasOn != null || !screenOn) sink(
+                    if (screenOn) "screen on — the wait for the adapter counts again (${litMs / 1000}s of ${CLAIM_WAIT_MS / 60_000} min used)"
+                    else "screen off — the wait for the adapter stops counting toward its ${CLAIM_WAIT_MS / 60_000} min until the screen is on",
+                )
+                screenWasOn = screenOn
+            }
+            if (litMs >= CLAIM_WAIT_MS) break
             if (claimAbort || Thread.currentThread().isInterrupted) {
                 sink("giving up the wait for the adapter (stop requested)")
                 SessionTrace.cancel(OcbmExpect.USB_PERMISSION, "stop requested while waiting for the adapter")
@@ -1018,8 +1032,8 @@ class OcbmProbe(context: Context) {
                 // Deliberate: the operator stopped the wait. Narration, not a fault.
                 sink("link attempt ended: wait for the adapter cancelled")
             } else {
-                abort("gave up waiting for a claimable OCBM accessory after ${CLAIM_WAIT_MS / 60_000} min (last state: $lastClaimState)")
-                SessionTrace.Board.failed(OcbmBoard.USB_CLAIM, "no claimable adapter in ${CLAIM_WAIT_MS / 60_000} min — last state: $lastClaimState")
+                abort("gave up waiting for a claimable OCBM accessory after ${CLAIM_WAIT_MS / 60_000} min with the screen on (last state: $lastClaimState)")
+                SessionTrace.Board.failed(OcbmBoard.USB_CLAIM, "no claimable adapter in ${CLAIM_WAIT_MS / 60_000} min with the screen on — last state: $lastClaimState")
             }
             return null
         }

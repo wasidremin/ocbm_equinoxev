@@ -639,6 +639,11 @@ the cluster, the car results and the cases of missing art. The driver-display ro
 on the driver display". Still open from this task: `0x5200` selectors 4–5, so the time zone and EV
 fields of route guidance arrive (adapter firmware; `docs/carplay/03_SDK_GROUND_TRUTH.md` selector gap).
 
+**2026-12-12.** The bootstrap's hidden screen (black on the Equinox) was found in front when the car
+woke on 2026-12-11; the app now covers it with its own screen (`nav/HiddenScreen.kt`, §16 of the
+lessons). Emulator-checked, not yet on the car; what put it there is open in `04_OPEN_ITEMS.md`
+"A morning start after the car woke dark".
+
 ## T14. GM app: the steering-wheel voice button starts Siri — DONE (works on the car since 2026-10-27, versionCode 221)
 
 Moved to `docs/host/01_ANDROID_AND_AAOS.md` "The steering-wheel voice button starts Siri". Still

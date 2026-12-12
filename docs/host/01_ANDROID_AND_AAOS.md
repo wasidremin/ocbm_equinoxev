@@ -663,7 +663,16 @@ skips the futile 8 s system-dispatch wait and self-requests immediately; it defe
 the display is off (warm-up) and re-raises it on the next 250 ms claim-loop poll once the screen wakes
 (`UsbBulkTransport.dialogDeferredForDisplay`); and
 `MainActivity.maybeRelinkOnResume` re-claims when the app is opened with a failed claim and the
-adapter on the bus. The tap is surfaced as early as the platform allows; it cannot be eliminated or
+adapter on the bus. **Since 2026-12-12 the claim loop's ten minutes count only time with the screen
+on** (`ocbm/LitClock.kt`; the loop logs `screen off — the wait for the adapter stops counting` and
+`screen on — the wait for the adapter counts again (Ns of 10 min used)`). On 2026-12-11 (Play 279)
+the car powered the USB port at 04:16 with the screens dark (the adapter's `uptime_s` at the
+connect), the wait gave up in the dark, and at 05:42 the car started with the hidden cluster screen
+in front instead of the main screen, so the resume relink did not run either; CarPlay came 52 s
+later, when the driver left that screen (`docs/host/02_GM_AAOS_FIELD_REFERENCE.md`, the Car App
+Library bullet). Now a dark wait is still running when the screen comes on and raises the dialog
+then. Emulator, 2026-12-12: 36 s with the screen on were counted and 28 s asleep were not. Not yet
+on the car. The tap is surfaced as early as the platform allows; it cannot be eliminated or
 auto-dismissed.
 
 Until 2026-10-27 the "re-raises once the screen wakes" step did not exist. Nothing re-checked the

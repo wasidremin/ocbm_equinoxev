@@ -120,6 +120,16 @@ own log line counted; the closed ones are listed at the end of this section with
   "CarPlay on the driver display" off and on during a drive brings the map back at once (`map ON
   (Settings; this connect declared the driver display, so the map opens now)`); before, it waited for the
   next connect. Emulator-checked on a simulated display; not yet on the car.
+- **A morning start after the car woke dark (2026-12-12).** On 2026-12-11 the car powered the adapter
+  at 04:16 with the screens off, the wait for USB permission gave up in the dark, and at 05:42 the car
+  woke with the black hidden cluster screen in front; CarPlay came only when the driver left it, 52 s
+  later. Now the wait counts only screen-on time, and the hidden screen is covered by the app's own at
+  once. To see, on the next such morning: `screen off — the wait for the adapter stops counting`, then
+  `screen on — the wait for the adapter counts again` and the Allow dialog at the start; and, if the
+  hidden screen comes up again, `nav: the hidden car-app screen was still in front …`. **Still open:
+  what put the hidden screen on top that morning.** It was before the hour uploaded; the owner was
+  asked for an upload with the range set to All (the car keeps three days), which covers the 2026-12-10
+  evening drive and the 04:16 wake. Emulator-checked; not yet on the car.
 
 - **Connection state, log hand-off and lyrics with no artist (2026-11-27, Play 274).** In
   the car, off Wi-Fi: Settings ▸ Advanced's data row starts "No connection now", and Upload logs says

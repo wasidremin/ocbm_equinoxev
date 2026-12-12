@@ -36,7 +36,10 @@ import java.util.concurrent.atomic.AtomicReference
  * `androidx.car.app.activity.CarAppActivity`. [bootstrap] launches it (hidden: own task, translucent,
  * out of recents) and moves the previous screen back in front a second later, which is visible as a
  * brief flash. It runs only when it has something to show — a route is up and no session is bound —
- * and only while one of this app's own screens is in front, so it never covers another app.
+ * and only while one of this app's own screens is in front, so it never covers another app. On
+ * GM's radio the hidden screen shows black, and the driver must never be left on it: still in front
+ * [HiddenScreen.HAND_BACK_MS] after a bootstrap launched it, or in front with no bootstrap behind it,
+ * it is covered with the app's own screen ([HiddenScreen]).
  *
  * Off by default (Settings ▸ Navigation): the chain is not yet verified on a VCU car.
  */
@@ -104,6 +107,12 @@ object ClusterNav {
     private var lastBootstrapAt = 0L
     /** One bootstrap per route: a host that refuses must not be asked again on every record. */
     @Volatile private var triedThisRoute = false
+    /** When [bootstrap] last launched the CarAppActivity (elapsedRealtime, 0 never), and the task it covered. Main thread. */
+    private var launchedAt = 0L
+    private var coveredTask = -1
+    /** The CarAppActivity while it is resumed, for [handBackCheck], and whether a bootstrap had just launched it. Main thread. */
+    private var hiddenInFront: WeakReference<Activity>? = null
+    private var hiddenFromBootstrap = false
 
     /** Idempotent. Call from every entry point that can be the first in the process. */
     fun load(ctx: Context) {
@@ -369,6 +378,8 @@ object ClusterNav {
         lastBootstrapAt = now
         triedThisRoute = true
         val taskId = from.taskId
+        launchedAt = now
+        coveredTask = taskId
         try {
             from.startActivity(Intent().setClassName(from, CAR_APP_ACTIVITY)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION))
@@ -397,11 +408,44 @@ object ClusterNav {
         log.i("nav: bootstrap — returned ${from.javaClass.simpleName} to the front (bound=${bound})")
     }
 
+    // ---- the hidden screen never stays up ---------------------------------------------------------
+
+    private val handBackCheck = Runnable {
+        val a = hiddenInFront?.get() ?: return@Runnable
+        // TaskInfo.taskId is API 29, and so is the CarAppActivity: [support] refuses older.
+        if (a.isFinishing || a.isDestroyed || Build.VERSION.SDK_INT < 29) return@Runnable
+        val am = a.getSystemService(ActivityManager::class.java)
+        val tasks = runCatching {
+            am.appTasks.mapNotNull { t -> t.taskInfo?.let { t to HiddenScreen.TaskView(it.taskId, it.baseActivity?.className) } }
+        }.getOrDefault(emptyList())
+        val pick = HiddenScreen.taskToRestore(tasks.map { it.second }, coveredTask.takeIf { hiddenFromBootstrap })
+        val target = tasks.firstOrNull { it.second.id == pick }
+        log.w("nav: the hidden car-app screen was still in front " +
+            (if (hiddenFromBootstrap) "${(SystemClock.elapsedRealtime() - launchedAt) / 100 / 10.0}s after a bootstrap launched it — its hand-back did not take"
+            else "with no bootstrap behind it") +
+            " — putting ${target?.second?.root?.substringAfterLast('.') ?: "MainActivity (new)"} in front")
+        val ok = target != null && runCatching { target.first.moveToFront() }
+            .onFailure { log.w("nav: moveToFront failed: ${it.javaClass.simpleName}") }.isSuccess
+        if (!ok) runCatching {
+            a.startActivity(Intent(a, wasidremin.gmccpa.MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION))
+        }.onFailure { log.e("nav: could not open the main screen: ${it.javaClass.simpleName}: ${it.message}") }
+    }
+
     private object FrontTracker : Application.ActivityLifecycleCallbacks {
         override fun onActivityResumed(a: Activity) {
+            if (a.javaClass.name == CAR_APP_ACTIVITY) {
+                val since = launchedAt.takeIf { it != 0L }?.let { SystemClock.elapsedRealtime() - it }
+                val stay = HiddenScreen.mayStayMs(since)
+                hiddenInFront = WeakReference(a)
+                hiddenFromBootstrap = stay > 0
+                main.removeCallbacks(handBackCheck)
+                main.postDelayed(handBackCheck, stay)
+                return
+            }
             // Neither is a screen to return to: the CarAppActivity is the bootstrap itself, and the
             // USB attach trampoline is NoDisplay and finishes in the same frame.
-            if (a.javaClass.name == CAR_APP_ACTIVITY || a is wasidremin.gmccpa.UsbAttachActivity) return
+            if (a is wasidremin.gmccpa.UsbAttachActivity) return
             // Nor is a window on another display (the driver display's map): a bootstrap launched
             // from it opens the CarAppActivity THERE, over the map, and hands back the wrong task
             // (2026-11-08 16:15:50, "launched CarAppActivity over DriverDisplayActivity").
@@ -410,6 +454,10 @@ object ClusterNav {
             if (bootstrapPending) requestBootstrap("deferred")
         }
         override fun onActivityPaused(a: Activity) {
+            if (hiddenInFront?.get() === a) {
+                hiddenInFront = null
+                main.removeCallbacks(handBackCheck)
+            }
             if (front?.get() === a) front = null
         }
         override fun onActivityCreated(a: Activity, b: Bundle?) = Unit
