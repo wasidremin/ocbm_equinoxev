@@ -57,7 +57,7 @@ canonical control, box-autonomous page-on-boot) are **not** open items and are n
 ### GM app and the car (Equinox EV), re-checked 2026-11-26
 
 Car-side items. The owning document holds the detail; this list only says what is open. Play
-high-water mark: versionCode 279 (`4.0+wifi-mic`, 2026-12-10; `host/gm_ccpa/docs/14_LESSONS_LEARNED.md` §6).
+high-water mark: versionCode 280 (`4.0+morning-nowplaying`, 2026-12-13; `host/gm_ccpa/docs/14_LESSONS_LEARNED.md` §6).
 Re-checked 2026-11-26 against the car's uploads through 2026-11-26 00:49 UTC (app 269): each item's
 own log line counted; the closed ones are listed at the end of this section with that evidence.
 
@@ -86,7 +86,7 @@ own log line counted; the closed ones are listed at the end of this section with
   `btfw=1`; a `btfw=2` means the first push failed and the second worked (`firmware preload exited …` and
   the loader's last lines are beside it); `detail=no-firmware` means both failed and the app's connect
   started Bluetooth afresh. Not benched: the adapter was not plugged in.
-- **A `hostapd` known by its own name (enigy/ocbm 8d8adf0, ported 2026-12-13).** After the adapter
+- **A `hostapd` known by its own name (enigy/ocbm 8d8adf0, ported 2026-12-13; Play 280, adapter firmware 94932efc74bf).** After the adapter
   update that carries it, every start should still show `AP up: …` in the box log and the phone should
   join; nothing else changes. A boot whose `[radio_hal] already converged (AP running on …)` comes with
   no `hostapd starting on` line before it is this fault, which the port should have ended. Not benched: the adapter was not plugged in.

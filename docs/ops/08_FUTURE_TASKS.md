@@ -1256,7 +1256,8 @@ the bench adapter, the car. Reaches the car through Settings ▸ Advanced ▸ Ad
 access point's checks ask for a `hostapd` by its own name, never by a command line that names it
 (`docs/wireless/01_BT_AND_RADIO.md`, "A `hostapd` is one named `hostapd`"). *Verified:* `radio_hal_test.sh`
 and `radio_ap_test.sh` under dash and BusyBox ash, which fail on the old checks. *Not yet:* the bench
-adapter, the car. Reaches the car through Settings ▸ Advanced ▸ Adapter firmware in the next Play build.
+adapter, the car. Reaches the car through Settings ▸ Advanced ▸ Adapter firmware in Play 280
+(adapter firmware 94932efc74bf).
 
 **enigy/ocbm 2.7.0 (2026-11-22, not ported).** Both radios loaded together and earlier in the boot, the
 radio description kept across boots: 13.8 to 16.9 s from power-on to picture on enigy's bench against
