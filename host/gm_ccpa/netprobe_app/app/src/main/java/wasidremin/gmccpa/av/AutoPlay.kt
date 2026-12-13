@@ -12,13 +12,36 @@ package wasidremin.gmccpa.av
  *
  * Owner, 2026-12-13: startup still goes to Spotify and stops there. Of the three starts uploaded
  * since (2026-12-07 to 2026-12-11), one sent `nowplaying:`; one gave up before the phone played
- * ([NOW_PLAYING_WAIT_MS]), and one was stood down by a second copy of itself ([armsAt]).
+ * ([NOW_PLAYING_WAIT_MS]), and one was stood down by a second copy of itself ([armsAt]). The same
+ * day, with Play 280, Now Playing still missed every start: the phone played 17.6 s after PLAY and the
+ * driver had tapped the screen 0.3 s before ([NOW_PLAYING_EARLY_MS]), and after an adapter power
+ * cycle the music went on from before, which got nothing at all ([start]).
  */
 object AutoPlay {
     enum class Open { BY_URL, BY_TAP, NOT }
 
-    /** What happens next on the way to Now Playing after the autoplay PLAY. */
-    enum class Step { WAIT, OPEN, USER_ACTED, NOT_PLAYING }
+    /** What the start does at its look at the phone, before any PLAY. */
+    enum class Start { PLAY, NOW_PLAYING, LEAVE }
+
+    /** What happens next on the way to Now Playing. */
+    enum class Step {
+        WAIT,
+        /** Ask before the phone plays, and keep watching for it to play. */
+        OPEN_EARLY,
+        /** The phone plays: ask, and stop. */
+        OPEN,
+        USER_ACTED,
+        NOT_PLAYING,
+    }
+
+    /**
+     * How long after PLAY Now Playing is first asked for, whether the phone plays yet or not. The
+     * phone is slow to play: since 2026-11-26, 4.8 to 20.2 s after PLAY (13 starts, median 8.3 s),
+     * and on 2026-12-13 the driver, 17.3 s into the wait on Spotify's main screen, tapped the screen
+     * 0.3 s before the music started, which stood Now Playing down. Asked this early, Now Playing may
+     * show the app that played last until Spotify plays; the second ask, once it plays, is Spotify's.
+     */
+    const val NOW_PLAYING_EARLY_MS = 1_500L
 
     /**
      * How long after PLAY the phone has to report playing before Now Playing is left alone. 8 s
@@ -48,14 +71,27 @@ object AutoPlay {
     }
 
     /**
-     * Pure: open Now Playing once the phone reports playing, never after the driver has touched the
-     * screen or pressed a key (they may be on their way to Maps), and not at all past
-     * [NOW_PLAYING_WAIT_MS].
+     * Pure: a phone already playing gets no PLAY, only Now Playing, when the adapter takes URLs. Until
+     * 2026-12-13 it got nothing: that morning, after the adapter was power-cycled, the music went on
+     * from before and CarPlay stayed where it was.
      */
-    fun nowPlayingStep(status: Int?, sincePlayMs: Long, userActed: Boolean): Step = when {
+    fun start(status: Int?, canOpenUrl: Boolean): Start = when {
+        status != NowPlayingState.PLAY -> Start.PLAY
+        canOpenUrl -> Start.NOW_PLAYING
+        else -> Start.LEAVE
+    }
+
+    /**
+     * Pure: the next step toward Now Playing, [sinceMs] after the start's PLAY, or after its look at a
+     * phone already playing. Ask at [NOW_PLAYING_EARLY_MS] ([askedEarly] once done) and again when the
+     * phone reports playing; never once the driver has touched the screen, pressed a key or opened
+     * something (they may be on their way to Maps), and not past [NOW_PLAYING_WAIT_MS].
+     */
+    fun nowPlayingStep(status: Int?, sinceMs: Long, userActed: Boolean, askedEarly: Boolean): Step = when {
         userActed -> Step.USER_ACTED
         status == NowPlayingState.PLAY -> Step.OPEN
-        sincePlayMs >= NOW_PLAYING_WAIT_MS -> Step.NOT_PLAYING
+        !askedEarly && sinceMs >= NOW_PLAYING_EARLY_MS -> Step.OPEN_EARLY
+        sinceMs >= NOW_PLAYING_WAIT_MS -> Step.NOT_PLAYING
         else -> Step.WAIT
     }
 }

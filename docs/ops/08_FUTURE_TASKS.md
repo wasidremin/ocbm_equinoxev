@@ -39,7 +39,7 @@ Adapter firmware installs it (T20); before that, or for the boot path, a bench i
 | T38 Turn alert on the driver display | New 2026-11-26, not started |
 | T39 Settings per iPhone | Built 2026-11-26 (the sound, the media pane, the screen layout); unit tests; not yet in the car |
 | T40 Own range and battery on the drive card | Built 2026-12-01 in place of the power line (Play 276), the fuel gauge 2026-12-03 (Play 277), the arrival on the gauge's row when docked 2026-12-04 (Play 278); unit tests and the emulator's drawing, not yet on the car |
-| T41 Calls on the rail; Spotify to Now Playing | Built 2026-12-03 (the call pill removed, the phone button green / red, the mic mutes, initials on the driver display; startup opens Spotify by URL, then Now Playing; Play 277). 2026-12-13: Now Playing reached in 1 of 3 starts in the car, so the wait for the phone is 30 s and one run per session; unit tests, not yet on the car |
+| T41 Calls on the rail; Spotify to Now Playing | Built 2026-12-03 (the call pill removed, the phone button green / red, the mic mutes, initials on the driver display; startup opens Spotify by URL, then Now Playing; Play 277). 2026-12-13: Now Playing reached in 1 of 3 starts in the car, so the wait for the phone is 30 s and one run per session (Play 280); then asked for 1.5 s after PLAY, again once the phone plays, and with music already going; unit tests, not yet on the car |
 | T42 The Wi-Fi icon on the top bar | Built 2026-12-04 as an iPhone-hotspot link (Play 278), which stayed dark in the car; changed 2026-12-07 to a Wi-Fi icon for any Wi-Fi; unit tests and the emulator, not yet on the car |
 | T43 The microphone on the top bar | Built 2026-12-09: a green microphone left of the Wi-Fi icon while CarPlay has the car's mic open; unit tests and the emulator's drawing, not yet on the car |
 
@@ -1797,6 +1797,20 @@ press or top-bar launch still stands Now Playing down. *Verified:* `AutoPlayTest
 second report), the app's 705 tests. *Not yet:* the car; whether `nowplaying:` sent as Spotify starts to
 play takes the screen to Now Playing is the open question if a start with
 `autoplay: now playing by url sent=true` still rests on Spotify's main screen.
+
+*2026-12-13, Play 280 in the car, the owner: "now playing never opened".* Three starts that morning. At
+9:31 local, still Play 279, the phone played 8.6 s after PLAY, past the 8 s then. At 10:05, Play 280: the
+phone played 17.6 s after PLAY, and the driver, waiting on Spotify's main screen, tapped it at 17.3 s, which
+stands Now Playing down. At 10:09, after the owner power-cycled the adapter (`04_OPEN_ITEMS.md`, "The
+adapter stalls in its restart"), the music went on from before, and a phone already playing got nothing at
+all. The phone has always been slow to play: 0.2 to 20.2 s after PLAY since 2026-10-27, 4.8 to 20.2 s (13
+starts, median 8.3 s) since 2026-11-26. Owner, on the proposal: "Yes please". Now Now Playing is asked for
+1.5 s after PLAY whether the phone plays or not (`NOW_PLAYING_EARLY_MS`), and again once it plays, unless
+the driver has acted since the first ask; and a phone already playing at the start gets no PLAY and one
+`nowplaying:` (`AutoPlay.start`). The app's own URL sends note input, so each ask moves on the point after
+which input counts as the driver's. Asked before Spotify plays, Now Playing may show the app that played
+last until the second ask. *Verified:* `AutoPlayTest` (the 17.6 s start, the start with music going, a
+phone that plays at once asked once), the app's 707 tests. *Not yet:* the car; the emulator has no phone.
 
 ## T42. The Wi-Fi icon on the top bar (raised and built 2026-12-04, changed 2026-12-07)
 

@@ -1044,7 +1044,11 @@ to play on 2026-12-07, so the wait after PLAY is 30 s. And the session-up is rep
 (the adapter's keying, then the main screen's launch) and again at each return to the main screen during a
 session, and each report armed a run: the second sent PLAY within 40 ms of `spotify:`, once stood the first
 down as "user pressed play/pause" during a phone alert, and once ran 36 min into a drive. Only a session's
-first report arms it now (`AutoPlay.armsAt`).
+first report arms it now (`AutoPlay.armsAt`). *Changed again 2026-12-13, after Play 280's first morning:*
+the phone played 17.6 s after PLAY and the driver tapped the screen just before, and after an adapter power
+cycle the music went on from before and got nothing. Now Playing is now asked for 1.5 s after PLAY whether
+the phone plays or not, again once it plays, and once at a start where the music is already going; the
+phone has played 0.2 to 20.2 s after PLAY since October, so waiting for it was the wrong condition.
 
 ## 15. The top bar: ten CarPlay-style tiles (v211, regrouped 2026-10-23, Now Playing 2026-11-02)
 

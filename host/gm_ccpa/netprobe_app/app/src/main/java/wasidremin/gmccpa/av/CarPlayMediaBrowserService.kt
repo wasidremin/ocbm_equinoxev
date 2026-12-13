@@ -190,6 +190,8 @@ class CarPlayMediaBrowserService : MediaBrowserService() {
         @Volatile private var autoPlayPending = false
         /** Spotify is opened at most once per session, even if PLAY then has to retry. */
         @Volatile private var autoPlayLaunched = false
+        /** When this session's autoplay last opened Spotify itself (uptime ms; 0 = not yet): not the driver's input. */
+        @Volatile private var autoPlayOpenedAt = 0L
         private const val AUTO_PLAY_APP = "spotify"
         /** Lets the opened app settle before PLAY so the key reaches it, not the previous app. */
         private const val AUTO_PLAY_AFTER_LAUNCH_MS = 1_500L
@@ -890,19 +892,19 @@ class CarPlayMediaBrowserService : MediaBrowserService() {
      */
     private fun scheduleAutoPlay() {
         val generation = commandGeneration
-        val start = SystemClock.elapsedRealtime()
+        val start = SystemClock.uptimeMillis()
+        autoPlayOpenedAt = 0L
         tx.schedule({ tryAutoPlay(generation, start) }, AUTO_PLAY_DELAY_MS, java.util.concurrent.TimeUnit.MILLISECONDS)
     }
 
     private fun tryAutoPlay(generation: Int, start: Long) {
         if (!sessionUp || !autoPlayPending) return
-        val elapsed = SystemClock.elapsedRealtime() - start
+        val elapsed = SystemClock.uptimeMillis() - start
         val status = last?.playbackStatus
         val skip = when {
             wasidremin.gmccpa.AudioRoute.bluetooth -> "Bluetooth route"
             !wasidremin.gmccpa.AudioRoute.autoPlay(this) -> "off in Settings"
             generation != commandGeneration -> "user pressed play/pause"
-            status == NowPlayingState.PLAY -> "phone already playing"
             else -> null
         }
         if (skip != null) {
@@ -914,6 +916,21 @@ class CarPlayMediaBrowserService : MediaBrowserService() {
             tx.schedule({ tryAutoPlay(generation, start) }, 500L, java.util.concurrent.TimeUnit.MILLISECONDS)
             return
         }
+        when (AutoPlay.start(status, wasidremin.gmccpa.ocbm.AdapterSession.canOpenUrl())) {
+            AutoPlay.Start.PLAY -> Unit
+            AutoPlay.Start.NOW_PLAYING -> {
+                autoPlayPending = false
+                log.i("autoplay: not sent — phone already playing; Now Playing next")
+                toNowPlaying(SystemClock.uptimeMillis(), maxOf(start, autoPlayOpenedAt), generation,
+                    askedEarly = false, after = "the look")
+                return
+            }
+            AutoPlay.Start.LEAVE -> {
+                autoPlayPending = false
+                log.i("autoplay: not sent — phone already playing")
+                return
+            }
+        }
         // Open Spotify on the CarPlay screen first, as the top bar's Spotify tile does, so PLAY lands
         // on Spotify rather than whichever app last played. Any outcome continues to PLAY; a phone
         // that started playing on its own is caught by the status check.
@@ -923,6 +940,7 @@ class CarPlayMediaBrowserService : MediaBrowserService() {
             when (AutoPlay.open(canUrl, VisionLauncher.isCalibrated(this, AUTO_PLAY_APP))) {
                 AutoPlay.Open.BY_URL -> {
                     val opened = wasidremin.gmccpa.ocbm.AdapterSession.openUrl(CarPlayUrls.SPOTIFY)
+                    autoPlayOpenedAt = SystemClock.uptimeMillis()
                     log.i("autoplay: open $AUTO_PLAY_APP by url sent=$opened")
                     if (opened) {
                         tx.schedule({ tryAutoPlay(generation, start) }, AUTO_PLAY_AFTER_LAUNCH_MS,
@@ -933,6 +951,7 @@ class CarPlayMediaBrowserService : MediaBrowserService() {
                 AutoPlay.Open.BY_TAP -> {
                     val started = VisionLauncher.launchAsync(this, AUTO_PLAY_APP, "autoplay") { rec ->
                         log.i("autoplay: open $AUTO_PLAY_APP -> ${rec.outcome}" + (rec.error?.let { " ($it)" } ?: ""))
+                        autoPlayOpenedAt = SystemClock.uptimeMillis()
                         tx.schedule({ tryAutoPlay(generation, start) }, AUTO_PLAY_AFTER_LAUNCH_MS,
                             java.util.concurrent.TimeUnit.MILLISECONDS)
                     }
@@ -949,7 +968,8 @@ class CarPlayMediaBrowserService : MediaBrowserService() {
             if (wasidremin.gmccpa.ocbm.AdapterSession.canOpenUrl()) {
                 val playAt = SystemClock.uptimeMillis()
                 val played = commandGeneration
-                tx.schedule({ toNowPlaying(playAt, played) }, 500L, java.util.concurrent.TimeUnit.MILLISECONDS)
+                tx.schedule({ toNowPlaying(playAt, playAt, played, askedEarly = false, after = "PLAY") }, 500L,
+                    java.util.concurrent.TimeUnit.MILLISECONDS)
             }
         } else if (elapsed < AUTO_PLAY_GIVE_UP_MS) {
             // forward() bumped commandGeneration; carry the new one so the retry is not mistaken for a user press.
@@ -960,17 +980,28 @@ class CarPlayMediaBrowserService : MediaBrowserService() {
         }
     }
 
-    /** After the autoplay PLAY: CarPlay on to Now Playing once the phone plays ([AutoPlay.nowPlayingStep]). */
-    private fun toNowPlaying(playAt: Long, generation: Int) {
+    /**
+     * CarPlay on to Now Playing at the start ([AutoPlay.nowPlayingStep]), timed from [from], the
+     * autoplay PLAY or its look at a phone already playing. Input after [quietSince] is the driver's;
+     * this app's own URL sends note input too, so each moves it on.
+     */
+    private fun toNowPlaying(from: Long, quietSince: Long, generation: Int, askedEarly: Boolean, after: String) {
         if (!sessionUp) return
-        val userActed = generation != commandGeneration || MapsWatch.inputSince(playAt)
-        when (val step = AutoPlay.nowPlayingStep(last?.playbackStatus, SystemClock.uptimeMillis() - playAt, userActed)) {
-            AutoPlay.Step.WAIT -> tx.schedule({ toNowPlaying(playAt, generation) }, 500L, java.util.concurrent.TimeUnit.MILLISECONDS)
-            AutoPlay.Step.OPEN -> {
+        val now = SystemClock.uptimeMillis()
+        val userActed = generation != commandGeneration || MapsWatch.inputSince(quietSince)
+        when (val step = AutoPlay.nowPlayingStep(last?.playbackStatus, now - from, userActed, askedEarly)) {
+            AutoPlay.Step.WAIT -> tx.schedule({ toNowPlaying(from, quietSince, generation, askedEarly, after) }, 500L,
+                java.util.concurrent.TimeUnit.MILLISECONDS)
+            AutoPlay.Step.OPEN, AutoPlay.Step.OPEN_EARLY -> {
                 val sent = wasidremin.gmccpa.ocbm.AdapterSession.openUrl(CarPlayUrls.NOW_PLAYING)
-                log.i("autoplay: now playing by url sent=$sent ${SystemClock.uptimeMillis() - playAt}ms after PLAY")
+                val sentAt = SystemClock.uptimeMillis()
+                val early = step == AutoPlay.Step.OPEN_EARLY
+                log.i("autoplay: now playing by url sent=$sent ${now - from}ms after $after " +
+                    if (early) "(before the phone plays; again when it does)" else "(the phone plays)")
+                if (early) tx.schedule({ toNowPlaying(from, sentAt, generation, askedEarly = true, after) }, 500L,
+                    java.util.concurrent.TimeUnit.MILLISECONDS)
             }
-            else -> log.i("autoplay: now playing not opened — $step")
+            else -> log.i("autoplay: now playing not opened${if (askedEarly) " again" else ""} — $step")
         }
     }
 

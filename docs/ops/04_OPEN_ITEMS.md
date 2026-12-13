@@ -111,8 +111,27 @@ own log line counted; the closed ones are listed at the end of this section with
   log should read `autoplay: open spotify by url sent=true`, then `autoplay: now playing by url sent=true`,
   and CarPlay should rest on Spotify's Now Playing. Since 2026-12-13 (one run per session, 30 s for the
   phone to play): one `autoplay: open spotify` per start, PLAY about 1.5 s after it, and no autoplay line
-  later in a drive. A start that logs `now playing by url sent=true` and still rests on Spotify's main
-  screen means `nowplaying:` sent as Spotify starts does not move it; say so.
+  later in a drive. Since the second change that day (Now Playing asked for 1.5 s after PLAY, again once
+  the phone plays, and at a start where the music is already going): `now playing by url sent=true …
+  (before the phone plays; again when it does)`, then `… (the phone plays)`; or, with music already
+  going, `not sent — phone already playing; Now Playing next` and one `… (the phone plays)`. Say whether
+  the first ask showed Spotify's Now Playing or the app that played last, and whether a start still
+  rests on Spotify's main screen.
+- **The adapter stalls in its restart after an update from the app (2026-12-01 and 2026-12-13).** Both
+  times the app installed adapter firmware with a session live, the adapter began its reboot and then
+  hung: still on USB, not answering, for 75 s (2026-12-01) and 126 s (2026-12-13, ended by the owner's
+  power cycle); the trial then came up and was confirmed. On 2026-12-13 the last adapter line was
+  `cut: /proc/uptime: No such file or directory` 2 s after `restarting into its trial` (the shutdown's
+  `umount -a -r` done), and the app's heartbeat writes failed from about 25 s later, so the hang is most
+  likely in the kernel's reboot, after the processes were killed. The bench update of 2026-11-14
+  rebooted cleanly; it predates the boot preload (2026-11-26), and its record does not say whether a
+  phone was on the adapter's Wi-Fi. Suspected, not checked: BusyBox's
+  `watchdog` stops the hardware watchdog when init sends it SIGTERM, so the kernel keeps it fed and a hung
+  reboot is never reset. Plan (owner, 2026-12-13: "Yes please", when the adapter and phone are on the
+  server): reproduce `reboot` with a wireless session live and the console attached, keep the watchdog
+  armed through the reboot (a SIGKILL to the feeder before `reboot`) so a hang resets within 60 s, and fix
+  what hangs. `fw_apply.sh` is installed by hand, so this goes on by bench install, not by Play. Until
+  then: update the adapter when parked.
 - **The Wi-Fi icon (T42, changed 2026-12-07).** On home Wi-Fi or the phone's hotspot, a Wi-Fi fan shows
   in the top bar left of the pin and the log says `topbar: car on Wi-Fi: yes`; on the car's modem or with
   no connection, no icon. (Play 278's iPhone-hotspot link stayed dark in the car and is gone.)
