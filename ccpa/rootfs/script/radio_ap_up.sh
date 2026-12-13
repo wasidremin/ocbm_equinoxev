@@ -297,11 +297,13 @@ ifconfig "$IF" "$WLANIP" netmask 255.255.255.0 mtu 1500 up || {
 test -e /tmp/bin/hostapd || cp /usr/sbin/hostapd /tmp/bin/hostapd 2>/dev/null
 # hostapd reads the conf once. A process left over from an earlier creds write keeps beaconing
 # that SSID while 0x5703 reads the file this script just rewrote, so a live hostapd is restarted
-# rather than trusted.
-if ps | grep -v grep | grep -qw hostapd; then
+# rather than trusted. hostapd is asked of pidof, by its own name, here and below, as radio_hal.sh's
+# ap_running asks it (enigy/ocbm 8d8adf0): a ps line that names hostapd, such as the seds above on
+# its configuration, is no hostapd.
+if pidof hostapd >/dev/null 2>&1; then
   killall hostapd 2>/dev/null
   _n=0
-  while ps | grep -v grep | grep -qw hostapd && [ "$_n" -lt 25 ]; do _n=$((_n+1)); sleep 0.1; done
+  while pidof hostapd >/dev/null 2>&1 && [ "$_n" -lt 25 ]; do _n=$((_n+1)); sleep 0.1; done
 fi
 # The connect timeline's ap_start and ap_up (crates/box-common/src/timeline.rs): `t <key> <uptime ms>`
 # appended to btd's record. One append, no fork; a failed one is ignored. From enigy/ocbm (801074f).
@@ -355,7 +357,7 @@ _dhcpd=$!
 # stock-script failure the udhcpd block above exists to fix. Anything the AP needs in order to
 # actually serve a client belongs in the predicate.
 ap_serving() {
-  ps | grep -v grep | grep -qw hostapd || return 1
+  pidof hostapd >/dev/null 2>&1 || return 1
   ifconfig "$IF" 2>/dev/null | grep -q "inet addr:$WLANIP" || return 1
   ap_dhcp_serving || return 1
   return 0
@@ -382,7 +384,7 @@ fi
 if ! ap_serving || hapd_exited; then
   echo "$L AP did not converge (ssid=$NAME ch=$ch if=$IF):"
   hapd_exited && echo "$L   hostapd exited during its start-up"
-  ps | grep -v grep | grep -qw hostapd \
+  pidof hostapd >/dev/null 2>&1 \
     || echo "$L   hostapd is not running"
   ifconfig "$IF" 2>/dev/null | grep -q "inet addr:$WLANIP" \
     || echo "$L   $IF does not hold $WLANIP"

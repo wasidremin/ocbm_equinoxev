@@ -39,7 +39,7 @@ Adapter firmware installs it (T20); before that, or for the boot path, a bench i
 | T38 Turn alert on the driver display | New 2026-11-26, not started |
 | T39 Settings per iPhone | Built 2026-11-26 (the sound, the media pane, the screen layout); unit tests; not yet in the car |
 | T40 Own range and battery on the drive card | Built 2026-12-01 in place of the power line (Play 276), the fuel gauge 2026-12-03 (Play 277), the arrival on the gauge's row when docked 2026-12-04 (Play 278); unit tests and the emulator's drawing, not yet on the car |
-| T41 Calls on the rail; Spotify to Now Playing | Built 2026-12-03 (the call pill removed, the phone button green / red, the mic mutes, initials on the driver display; startup opens Spotify by URL, then Now Playing; Play 277); unit tests and the emulator's drawing, not yet on the car |
+| T41 Calls on the rail; Spotify to Now Playing | Built 2026-12-03 (the call pill removed, the phone button green / red, the mic mutes, initials on the driver display; startup opens Spotify by URL, then Now Playing; Play 277). 2026-12-13: Now Playing reached in 1 of 3 starts in the car, so the wait for the phone is 30 s and one run per session; unit tests, not yet on the car |
 | T42 The Wi-Fi icon on the top bar | Built 2026-12-04 as an iPhone-hotspot link (Play 278), which stayed dark in the car; changed 2026-12-07 to a Wi-Fi icon for any Wi-Fi; unit tests and the emulator, not yet on the car |
 | T43 The microphone on the top bar | Built 2026-12-09: a green microphone left of the Wi-Fi icon while CarPlay has the car's mic open; unit tests and the emulator's drawing, not yet on the car |
 
@@ -1252,6 +1252,12 @@ the NXP IW416 branch the fix is for. *Verified:* `radio_hal_test.sh` under dash 
 the bench adapter, the car. Reaches the car through Settings ▸ Advanced ▸ Adapter firmware in Play 275
 (adapter firmware b1f5d94629ba).
 
+**enigy/ocbm 8d8adf0's hostapd check, ported 2026-12-13** (owner: "go ahead and port the Wi-Fi fix"). The
+access point's checks ask for a `hostapd` by its own name, never by a command line that names it
+(`docs/wireless/01_BT_AND_RADIO.md`, "A `hostapd` is one named `hostapd`"). *Verified:* `radio_hal_test.sh`
+and `radio_ap_test.sh` under dash and BusyBox ash, which fail on the old checks. *Not yet:* the bench
+adapter, the car. Reaches the car through Settings ▸ Advanced ▸ Adapter firmware in the next Play build.
+
 **enigy/ocbm 2.7.0 (2026-11-22, not ported).** Both radios loaded together and earlier in the boot, the
 radio description kept across boots: 13.8 to 16.9 s from power-on to picture on enigy's bench against
 16.2 and 17.4 s. About 4,000 changed lines against a `radio_hal.sh` that has diverged from this one, and
@@ -1774,6 +1780,22 @@ by `spotify:` when the adapter takes URLs (the icon tap stays for one that does 
 later as before, and once the phone reports playing (up to 8 s) sends `nowplaying:`, unless the driver
 has touched the screen or pressed a key since. *Verified:* `AutoPlayTest`. *Not yet:* the car, and the
 emulator has no phone for it.
+
+*2026-12-13, the owner: startup still goes to Spotify and stops there.* The car's uploads hold three starts
+with the URL path (2026-12-07 to 2026-12-11). On 2026-12-11 `nowplaying:` was sent 6 s after PLAY (the
+driver opened Maps 7 s later; whether the screen changed is not in the log). On 2026-12-07 at 12:00 the phone
+reported paused, then stopped, and played 20.1 s after PLAY with no touch or key between, past the 8 s, so
+`nowplaying:` was never sent. On 2026-12-07 at 22:21 a phone alert held the audio focus at the start and
+the autoplay stood down as "user pressed play/pause", which nobody had. That came from a second run: the
+session-up is reported twice at every start (the adapter's keying, then the main screen's CarPlay launch)
+and again at every return to the main screen with a session live, and each report armed a run of its own.
+The second run sent PLAY 8 to 37 ms after `spotify:`, not 1.5 s, and on 2026-12-01 a return 36 min into a
+drive ran the autoplay again (the phone was playing, so nothing was sent). Now only a session's first report
+arms it (`AutoPlay.armsAt`), and the phone has 30 s to play (`NOW_PLAYING_WAIT_MS`); a touch, key, Siri
+press or top-bar launch still stands Now Playing down. *Verified:* `AutoPlayTest` (the 20.1 s start, the
+second report), the app's 705 tests. *Not yet:* the car; whether `nowplaying:` sent as Spotify starts to
+play takes the screen to Now Playing is the open question if a start with
+`autoplay: now playing by url sent=true` still rests on Spotify's main screen.
 
 ## T42. The Wi-Fi icon on the top bar (raised and built 2026-12-04, changed 2026-12-07)
 

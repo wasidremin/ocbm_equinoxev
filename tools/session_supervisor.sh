@@ -571,10 +571,12 @@ hot_handover_enabled() { grep -qiE '^[[:space:]]*hot_handover:[[:space:]]*true' 
 wireless_running() { pgrep -f /usr/sbin/btd >/dev/null 2>&1; }
 # Is ANY part of the wireless stack still drawing power? The advertiser can be dead while hostapd is
 # still beaconing and hci0 is still UP — which is exactly the state that made a wired session crawl
-# (owner report 2026-08-11), so all three are checked, not just the daemon.
+# (owner report 2026-08-11), so all three are checked, not just the daemon. hostapd by its name (-x),
+# as wireless_down and the startup check ask it, never by a command line (enigy/ocbm 8d8adf0):
+# -f "[h]ostapd" matches any process that names hostapd or its file, such as radio_ap_up.sh's seds.
 wireless_stack_up() {
   wireless_running && return 0
-  pgrep -f "[h]ostapd" >/dev/null 2>&1 && return 0
+  pgrep -x hostapd >/dev/null 2>&1 && return 0
   hciconfig hci0 2>/dev/null | grep -q "UP RUNNING" && return 0
   return 1
 }

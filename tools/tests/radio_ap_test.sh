@@ -124,4 +124,19 @@ is "radio_hal.sh's Wi-Fi teardown waits through radio_ap_up.sh dhcp_stop" \
   "$(printf '%s\n' "$off" | grep -c 'sh /script/radio_ap_up.sh dhcp_stop')" 1
 is "  and no longer kills the pidfile's pid blind" "$(printf '%s\n' "$off" | grep -c 'udhcpd.pid')" 0
 
+
+# ---- ap_serving: a hostapd by its own name (enigy/ocbm 8d8adf0, ported 2026-12-13) ----------------
+# `ps | grep -w hostapd` passed for any process naming hostapd or its file, so a hostapd that had
+# died could read as serving beside a sed of /etc/hostapd.conf.
+eval "$(sed -n '/^ap_serving() {/,/^}/p' "$AP")"
+IF=wlan0; WLANIP=192.168.43.1
+ifconfig() { echo "          inet addr:192.168.43.1  Bcast:192.168.43.255  Mask:255.255.255.0"; }
+ap_dhcp_serving() { return 0; }
+ps() { echo "4321 root      1280 S    sed -i s/^channel=.*/channel=36/ /etc/hostapd.conf"; }
+pidof() { [ "$1" = hostapd ] && [ -n "$HAPD" ] && echo "$HAPD"; }
+is "a ps line naming hostapd's file, no hostapd: not serving" "$(HAPD= yes_no ap_serving)" no
+is "a hostapd by its own name, its address and DHCP: serving" "$(HAPD=812 yes_no ap_serving)" yes
+unset -f ifconfig ap_dhcp_serving ps pidof
+is "radio_ap_up.sh never asks ps for hostapd" "$(grep -v '^ *#' "$AP" | grep -c 'grep -qw hostapd')" 0
+
 [ "$fails" -eq 0 ] && echo "radio_ap: all passed" || { echo "radio_ap: $fails failed"; exit 1; }

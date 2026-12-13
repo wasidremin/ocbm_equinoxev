@@ -86,6 +86,10 @@ own log line counted; the closed ones are listed at the end of this section with
   `btfw=1`; a `btfw=2` means the first push failed and the second worked (`firmware preload exited …` and
   the loader's last lines are beside it); `detail=no-firmware` means both failed and the app's connect
   started Bluetooth afresh. Not benched: the adapter was not plugged in.
+- **A `hostapd` known by its own name (enigy/ocbm 8d8adf0, ported 2026-12-13).** After the adapter
+  update that carries it, every start should still show `AP up: …` in the box log and the phone should
+  join; nothing else changes. A boot whose `[radio_hal] already converged (AP running on …)` comes with
+  no `hostapd starting on` line before it is this fault, which the port should have ended. Not benched: the adapter was not plugged in.
 - **After-drive summary (T28, built 2026-11-24, in Play 270).** After a drive of a mile or more,
   shift into Park: the card should show over CarPlay for 30 s, close at a tap or on leaving Park, and
   the log should say `drive summary: <m> m, <Wh> Wh, …` with its numbers matching the drive's record in
@@ -105,7 +109,10 @@ own log line counted; the closed ones are listed at the end of this section with
   mutes and unmutes (`rail mute sent=true, now MUTED`). Mute has never been tried in the car, so check the
   other end hears silence. The driver display's call card shows the caller's initials. At startup the
   log should read `autoplay: open spotify by url sent=true`, then `autoplay: now playing by url sent=true`,
-  and CarPlay should rest on Spotify's Now Playing.
+  and CarPlay should rest on Spotify's Now Playing. Since 2026-12-13 (one run per session, 30 s for the
+  phone to play): one `autoplay: open spotify` per start, PLAY about 1.5 s after it, and no autoplay line
+  later in a drive. A start that logs `now playing by url sent=true` and still rests on Spotify's main
+  screen means `nowplaying:` sent as Spotify starts does not move it; say so.
 - **The Wi-Fi icon (T42, changed 2026-12-07).** On home Wi-Fi or the phone's hotspot, a Wi-Fi fan shows
   in the top bar left of the pin and the log says `topbar: car on Wi-Fi: yes`; on the car's modem or with
   no connection, no icon. (Play 278's iPhone-hotspot link stayed dark in the car and is gone.)

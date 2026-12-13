@@ -275,14 +275,17 @@ class CarPlayMediaBrowserService : MediaBrowserService() {
          * See [publishState].
          */
         fun onSessionUp() {
+            val arms = AutoPlay.armsAt(sessionWasUp = sessionUp)
             sessionUp = true
             cardDropLogged = false
             warnedNoPlaybackStatus = false
             announcePreparing()
             live?.get()?.resetCardLog()
             replayCard()
-            autoPlayPending = true; autoPlayLaunched = false
-            live?.get()?.let { service -> service.tx.execute { service.scheduleAutoPlay() } }
+            if (arms) {
+                autoPlayPending = true; autoPlayLaunched = false
+                live?.get()?.let { service -> service.tx.execute { service.scheduleAutoPlay() } }
+            }
             // Not a fault at this instant — AAOS binds Media Center on its own schedule, routinely
             // after RECORD — but a session that ends with this still DOWN never appeared in the
             // source switcher, and the board is the only place that is visible.

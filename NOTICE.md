@@ -45,6 +45,11 @@ came from in their header comments.
   - `ocbmd`'s re-key of the A/V seams when the same host re-attaches over a live session, with its
     four tests (76d0c71).
   `tools/tests/radio_ap_test.sh` is written here after enigy's `tools/radio_ap_up_test.sh`.
+- **enigy/ocbm**, a `hostapd` known by its own name (2026-12-13, from 8d8adf0): `radio_hal.sh`'s
+  `ap_running` and `radio_ap_up.sh`'s `hostapd` checks by `pidof`, and the supervisor's
+  `wireless_stack_up` by `pgrep -x`, ported with changes (no `_ap_pids`, which nothing here reads), with
+  the cold-boot evidence quoted in their comments. The new cases in `tools/tests/radio_hal_test.sh` and
+  `radio_ap_test.sh` are written here after enigy's `apword` case.
 - **enigy/ocbm**, route A, the phone's video inside CarPlay (2026-11-21, from 801074f, OCBM 2.0):
   - the offer (`/info`'s `videoPlaybackInfo` and `playbackCapabilities`, the SETUP echo) and the log's
     shape helpers, from `probe.rs`, in `crates/vendor/receiver/src/video.rs`;

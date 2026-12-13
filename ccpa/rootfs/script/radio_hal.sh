@@ -267,7 +267,15 @@ bt_responsive_confirmed() {  # $1 = hci dev
   return 1
 }
 
-ap_running() { pgrep -x hostapd >/dev/null 2>&1 || ps | grep -v grep | grep -qw hostapd; }
+# A hostapd that runs, asked of pidof, which names a process by its own name (its comm, or its
+# argv[0]'s base), never by a command line. From enigy/ocbm 8d8adf0 (Unlicense; NOTICE.md). The
+# `ps | grep -w hostapd` this fell back to passes for any process whose command line names hostapd,
+# and BusyBox's sh runs each applet as a process of its own: on enigy's cold boot of 2026-11-29 a
+# `pidof hostapd` beside it was taken for the AP, wifi_ap_on said "already converged" with no hostapd
+# at all, and no AP came up until the owner reset the adapter. This adapter runs no such keeper, but
+# any process naming hostapd or its file (a sed or cp of /etc/hostapd.conf) beside a start, or beside
+# the teardown's check after `killall hostapd`, would have fooled it the same way.
+ap_running() { pidof hostapd >/dev/null 2>&1; }
 
 # THE BOX IDENTITY. Wi-Fi and Bluetooth MUST advertise the same ccpa-<4hex>, and the only way to
 # guarantee that is to decide it ONCE and persist it.

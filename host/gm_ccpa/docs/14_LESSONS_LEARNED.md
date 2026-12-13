@@ -1039,6 +1039,12 @@ launcher fails or is busy it sends PLAY anyway, and HID failures are retried unt
 car's uploads. With `CAP_UI_URL` it opens Spotify by `spotify:` instead, and once the phone reports
 playing (up to 8 s after PLAY) sends `nowplaying:`, unless the driver has touched the screen or pressed
 a key since (`av/AutoPlay.kt`). The icon tap stays for an adapter without URLs.
+*Changed 2026-12-13:* in the car's next three starts `nowplaying:` was sent once. The phone took 20.1 s
+to play on 2026-12-07, so the wait after PLAY is 30 s. And the session-up is reported twice at every start
+(the adapter's keying, then the main screen's launch) and again at each return to the main screen during a
+session, and each report armed a run: the second sent PLAY within 40 ms of `spotify:`, once stood the first
+down as "user pressed play/pause" during a phone alert, and once ran 36 min into a drive. Only a session's
+first report arms it now (`AutoPlay.armsAt`).
 
 ## 15. The top bar: ten CarPlay-style tiles (v211, regrouped 2026-10-23, Now Playing 2026-11-02)
 

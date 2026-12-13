@@ -144,6 +144,17 @@ the same 3.14.52 kernel as this unit. This car's logs showed the first, and the 
   bytes, one lease). At the teardown the server was gone well inside the 3 s, with no SIGKILL. The
   suite (`tools/tests/radio_ap_test.sh`) passes under the host's shell, the host's BusyBox and the
   adapter's.
+- **A `hostapd` is one named `hostapd` (2026-12-13, from enigy/ocbm 8d8adf0).** `radio_hal.sh`'s
+  `ap_running`, and `radio_ap_up.sh`'s restart, convergence and failure line, asked
+  `ps | grep -w hostapd`, which any process whose command line names `hostapd` or its file passes.
+  BusyBox's sh runs each applet as a process of its own: on enigy's cold boot of 2026-11-29 their station
+  keeper's `pidof hostapd` was taken for the AP, `wifi_ap_on` said *already converged* with no `hostapd`,
+  and the phone had no AP until a reset. This adapter runs no keeper, but a `sed`, `cp` or `cat` of
+  `/etc/hostapd.conf` beside a start, or beside the teardown's check after `killall hostapd`, would fool
+  it the same way. Both scripts now ask `pidof hostapd`, which names a process by its own name, and the
+  supervisor's `wireless_stack_up` asks `pgrep -x hostapd`, as its other checks do, in place of
+  `pgrep -f "[h]ostapd"`. *Verified:* `tools/tests/radio_hal_test.sh` and `radio_ap_test.sh` under dash
+  and BusyBox ash; their new cases fail on the old checks. *Not yet:* the bench adapter, the car.
 - **The app-gone teardown killed itself.** `wireless_down` runs its kill list as `setsid sh -c '<text>'`,
   so a comment inside that text is part of the subshell's argv. The `[b]tmon` pkill line carried a
   comment with the plain word, so the pkill matched the teardown subshell and SIGTERMed it right after

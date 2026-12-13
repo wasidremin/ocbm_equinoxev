@@ -148,4 +148,19 @@ is "it marks the GPIO set-up's end" "$(grep -c ': > /tmp/.gpio_done' "$M")" 1
 is "no preload in NCM mode" "$(grep 'boot_preload' "$M" | grep -c 'ncm_only.*ncm_wifi')" 1
 is "the supervisor's startup clean-up runs only on a respawn" "$(grep -c 'if \[ -e /tmp/.sup_started \] && ' "$S")" 1
 is "the supervisor's look for the host is no longer a whole second" "$(grep -c 'case "$_fp" in 0|1) \[ "$_fp" != "$p" \] && break' "$S")" 1
+# A HOSTAPD BY ITS OWN NAME (enigy/ocbm 8d8adf0, ported 2026-12-13). ap_running fell back to
+# `ps | grep -w hostapd`, which any process naming hostapd passes: enigy's cold boot of 2026-11-29 took
+# a `pidof hostapd` beside the start for the AP, wifi_ap_on said "already converged", and none came up.
+eval "$(grep '^ap_running() ' "$F")"
+ps() { printf '%s\n' "  PID USER       VSZ STAT COMMAND" "4321 root      1280 S    pidof hostapd" \
+  "4322 root      1280 S    cp /etc/hostapd.conf /etc/hostapd.conf.stock"; }
+pgrep() { return 1; }
+pidof() { [ "$1" = hostapd ] && [ -n "$HAPD" ] && echo "$HAPD"; }
+HAPD=""; is "no hostapd, with processes beside it that name one: not running" "$(ap_running && echo running || echo not)" not
+HAPD=812; is "a hostapd by its own name: running" "$(ap_running && echo running || echo not)" running
+unset -f ps pgrep pidof
+is "no radio script asks ps for hostapd" \
+  "$(cat "$F" "$HERE/ccpa/rootfs/script/radio_ap_up.sh" | grep -v '^ *#' | grep -c 'grep -qw hostapd')" 0
+is "the supervisor asks for hostapd by its name, never by a command line" \
+  "$(grep -v '^ *#' "$S" | grep -c 'pgrep -f "\[h\]ostapd"') $(sed -n '/^wireless_stack_up() {/,/^}/p' "$S" | grep -c 'pgrep -x hostapd')" "0 1"
 [ "$fails" -eq 0 ] && echo "radio_hal: all passed" || { echo "radio_hal: $fails failed"; exit 1; }
