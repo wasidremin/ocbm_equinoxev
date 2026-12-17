@@ -887,8 +887,8 @@ class CarPlayMediaBrowserService : MediaBrowserService() {
 
     /**
      * "Play Spotify on connect": opens Spotify ([AutoPlay.open]), then one PLAY per session, sent like a sidebar press (focus first). Waits for the phone's first playback status (up to
-     * [AUTO_PLAY_STATUS_WAIT_MS]) so an already-playing phone is left alone, and stands down for the
-     * session as soon as the user presses play or pause themselves.
+     * [AUTO_PLAY_STATUS_WAIT_MS]) so an already-playing phone gets Now Playing and no PLAY ([AutoPlay.start]),
+     * and stands down for the session as soon as the user presses play or pause themselves.
      */
     private fun scheduleAutoPlay() {
         val generation = commandGeneration
