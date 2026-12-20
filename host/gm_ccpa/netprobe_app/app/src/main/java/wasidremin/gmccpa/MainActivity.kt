@@ -1721,25 +1721,26 @@ class MainActivity : Activity() {
             micAsked = true
             requestPermissions(arrayOf(android.Manifest.permission.RECORD_AUDIO), 1)
         }
-        // Gate on the receiver's own liveness, not just the flag. `sessionUp` is set optimistically
-        // when the control connection lands; `sessionLive` is the truth about whether it is still
-        // there. Checking only the flag re-launched the CarPlay screen over a dead session.
         // CarPlay rides the adapter: `AdapterSession.sessionUp` is its liveness, the same check
-        // autoStart uses.
-        // Without it, opening settings from the picture took onResume down the stale branch and
-        // tore the live session down.
+        // autoStart uses. Without it, opening settings from the picture took onResume down the stale
+        // branch and tore the live session down. The choice itself is [resumeCarPlay].
         val pictureLive = wasidremin.gmccpa.ocbm.AdapterSession.sessionUp
-        if (sessionUp && pictureLive && DisplayPrefs.holdLauncher) {
-            emit("session still live — staying on settings")
-            ui.concealIntro()
-            ui.setReturnToCarPlay(true)
-        } else if (sessionUp && pictureLive) {
-            ui.concealIntro()
-            emit("session still live — restoring the CarPlay screen")
-            launchCarPlayUi()
-        } else if (sessionUp) {
-            emit("stale sessionUp with no live control connection — clearing instead of restoring")
-            onCarPlaySessionDown()
+        when (resumeCarPlay(sessionUp, pictureLive, DisplayPrefs.holdLauncher)) {
+            ResumeCarPlay.STAY_ON_SETTINGS -> {
+                emit("session still live — staying on settings")
+                ui.concealIntro()
+                ui.setReturnToCarPlay(true)
+            }
+            ResumeCarPlay.RESTORE -> {
+                ui.concealIntro()
+                emit("session still live — restoring the CarPlay screen")
+                launchCarPlayUi()
+            }
+            ResumeCarPlay.CLEAR_STALE -> {
+                emit("stale sessionUp with no live control connection — clearing instead of restoring")
+                onCarPlaySessionDown()
+            }
+            ResumeCarPlay.NONE -> Unit
         }
         maybeRelinkOnResume()
     }
@@ -1810,6 +1811,10 @@ class MainActivity : Activity() {
         startSessionServices()
         if (SessionHolder.ocbmProbe != null) ocbm()   // ocbm() rebinds the probe's six observers
         bindAdapterSession()
+        // A session that came up under an earlier settings screen is this one's too ([adoptsSession]).
+        val adopted = adoptsSession(sessionUp, wasidremin.gmccpa.ocbm.AdapterSession.sessionUp)
+        if (adopted != sessionUp) emit("settings screen made while a CarPlay session runs — taking it as running")
+        sessionUp = adopted
     }
 
     /**
@@ -1833,6 +1838,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        emit("settings screen destroyed — ${destroyReason(isFinishing, isChangingConfigurations, changingConfigurations)}")
         runCatching { vehicle.stop() }
         // The supervisor owns a scheduler thread and the pending timers on it; both must go with the
         // Activity or a destroyed instance keeps driving phase transitions into a dead Ui.

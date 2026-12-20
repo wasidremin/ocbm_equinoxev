@@ -1129,6 +1129,17 @@ the calibration frame and starts the settings host below it. The tile for the cu
 CarPlay tile tapped there brings `CarPlayActivity` forward with `EXTRA_BAR_TARGET` and acts 900 ms later,
 once the picture is up; with no live session it says so (toast + log) instead of doing nothing.
 
+*Changed 2026-12-20:* "no live session" was this settings screen's own record, and a settings screen
+made after the session came up had none. In the car the screen was destroyed at 09:23:52, as the
+adapter was unplugged for a USB hub (nothing in the log said why), and the session came up at 09:24:56
+with no settings screen alive. Opened at 09:25:41, after a tap on the car's Home left CarPlay running
+behind the car's home screen, it stayed on settings, and Spotify answered "Connect your iPhone" four
+times until a Restart Session. A settings screen now takes a session that is already running as its
+own when it is made (`adoptsSession`), so opening the app brings the CarPlay screen back and its tiles
+work; the choice `onResume` makes is `resumeCarPlay`, both in `SettingsResume.kt` and pinned by
+`SettingsResumeTest`. Its `onDestroy` logs `settings screen destroyed — <why>` (finishing, a
+configuration change with its mask, or the system). Unit tests only; not yet on the car.
+
 **Calls on the rail (2026-12-03, T41).** The call pill (`CallPillView`) is gone (owner: "get rid of
 that"). The rail's phone button takes iOS green to answer and red with the hang-up handset
 (`phone.down.fill`, the handset rotated 135°) to end; the mic capsule is the mute button while a call is

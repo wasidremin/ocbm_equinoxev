@@ -157,6 +157,13 @@ own log line counted; the closed ones are listed at the end of this section with
   asked for an upload with the range set to All (the car keeps three days), which covers the 2026-12-10
   evening drive and the 04:16 wake. Emulator-checked; not yet on the car.
 
+- **Back to CarPlay after the settings screen was remade (2026-12-20, Play 282).** That morning the
+  settings screen was destroyed as the adapter was unplugged for a USB hub, and the one opened later
+  did not know CarPlay was running behind the car's home screen: it stayed on settings and its Spotify
+  tile said "Connect your iPhone" until a Restart Session (detail in `14_LESSONS_LEARNED.md` §15). To
+  see: `settings screen made while a CarPlay session runs — taking it as running`, then `session still
+  live — restoring the CarPlay screen`. **Still open: why the settings screen was destroyed.** The next
+  one logs `settings screen destroyed — <why>`. Unit tests only; not yet on the car.
 - **Connection state, log hand-off and lyrics with no artist (2026-11-27, Play 274).** In
   the car, off Wi-Fi: Settings ▸ Advanced's data row starts "No connection now", and Upload logs says
   the car has no connection and the logs go by themselves; on arriving home the row turns to "Now on
