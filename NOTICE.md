@@ -107,6 +107,10 @@ place every file before any rename, journal before the swap, undo an unplaced jo
 start the trial's clock only when a host connects, and count flash at 0.7 of a file's size.
 `ccpa/rootfs/script/fw_apply.sh` follows that order, written for this tree's per-file staging.
 
+**enigy/carlink** 4.23 (github.com/enigy/carlink, Unlicense) — starts Siri and navigation speech from a
+small prefill of its own (50 ms). `av/SpeechStart.kt` and `VoiceRouter.SPEECH_START_MS` take the idea;
+the 150 ms start point, the way it is set and the cushion figures are written and measured here.
+
 **mib2q-carplay-rgi** (github.com/luka-dev/mib2q-carplay-rgi, GPL-3.0) — the field layout of
 Apple's `PASCD` wheel-speed sentence was taken from it as a fact. None of its code is used.
 

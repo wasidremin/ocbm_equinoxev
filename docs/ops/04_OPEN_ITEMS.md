@@ -157,6 +157,14 @@ own log line counted; the closed ones are listed at the end of this section with
   asked for an upload with the range set to All (the car keeps three days), which covers the 2026-12-10
   evening drive and the 04:16 wake. Emulator-checked; not yet on the car.
 
+- **Siri and navigation start sooner (A10, built 2026-12-21, not yet published).** Both now start playing
+  with 150 ms in the track instead of the full 400 ms (`VoiceRouter.SPEECH_START_MS`; calls and alerts
+  unchanged). In the car before this, the first sound came a median 621 ms (Siri) and 597 ms (navigation)
+  after the sink opened. On the next drive, use Siri and take a few spoken directions, then read:
+  `FIRST AUDIO OUT +Nms … starts at 150ms` (about 370 ms expected), and on each `released` line
+  `least cushion Nms, ran dry N×`. `ran dry 0×` with some cushion left means keep it. Any `ran dry` during
+  speech, or a voice heard to break up, means raise the start point. Check also that the volume knob
+  still adjusts Siri just after an answer ends. Evidence: `host/gm_ccpa/docs/13_AUDIO_ROUTING.md` §3 rule 2.
 - **Back to CarPlay after the settings screen was remade (2026-12-20, Play 282).** That morning the
   settings screen was destroyed as the adapter was unplugged for a USB hub, and the one opened later
   did not know CarPlay was running behind the car's home screen: it stayed on settings and its Spotify

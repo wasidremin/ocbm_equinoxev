@@ -8,6 +8,7 @@ import android.media.AudioManager
 import android.media.AudioTrack
 import android.media.MediaCodec
 import android.media.MediaFormat
+import android.os.Build
 import wasidremin.gmccpa.ProbeLog
 import wasidremin.gmccpa.logging.SessionTrace
 import java.io.InputStream
@@ -105,6 +106,8 @@ class VoiceRouter(
          * therefore inaudible track — A7). One duck and one restore per turn is the verifiable shape.
          */
         val duckHoldMs: Long = DUCK_RELEASE_MS,
+        /** Audio the track holds before it starts to play; null waits for the whole buffer. See [startFrames]. */
+        val startMs: Long? = null,
     ) {
         // bus4_call_out — shortest: a lingering CALL context is the most disruptive to the knob.
         // No keep-alive: call audio is continuous, and filling silence would hold the telephony
@@ -132,14 +135,15 @@ class VoiceRouter(
         // [sweepIdle] sends the un-duck BEFORE it releases (abandoning focus hands AAOS the GAIN that
         // makes AacPlayer play(), and it must not play at 0.2).
         ASSISTANT(AudioAttributes.USAGE_ASSISTANT, AudioAttributes.CONTENT_TYPE_SPEECH, "siri",
-                  ASSISTANT_HOLD_MS + 1_000L, keepAlive = true, duckHoldMs = ASSISTANT_HOLD_MS),
+                  ASSISTANT_HOLD_MS + 1_000L, keepAlive = true, duckHoldMs = ASSISTANT_HOLD_MS,
+                  startMs = SPEECH_START_MS),
         // bus3_call_ring_out — UNPROVEN on this head unit, see docs/13 §1
         ALERT(AudioAttributes.USAGE_VOICE_COMMUNICATION_SIGNALLING,
               AudioAttributes.CONTENT_TYPE_SONIFICATION, "alert", 3_000L),
         // bus1_navigation_out — continuous while speaking, so no keep-alive needed; this is why nav
         // volume was already adjustable and Siri was not.
         NAV(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE,
-            AudioAttributes.CONTENT_TYPE_SPEECH, "nav", 8_000L),
+            AudioAttributes.CONTENT_TYPE_SPEECH, "nav", 8_000L, startMs = SPEECH_START_MS),
     }
 
     companion object {
@@ -173,23 +177,24 @@ class VoiceRouter(
          * AudioTrack buffer floor in MILLISECONDS rather than bytes, so it scales with the negotiated
          * rate. Load-bearing since the voice entries began advertising 48 kHz (bit 32) alongside 16 kHz.
          *
-         * This is also Siri's first-word latency (A10): AudioFlinger does not mix a fresh MODE_STREAM
-         * track until its buffer has filled once, and iOS delivers voice at realtime, so nothing is
-         * audible until this much PCM has been written — 13 AUs at 30 ms. Measured on the truck by
-         * the `FIRST AUDIO OUT +N ms after configure` line [Sink.feed] prints.
-         *
-         * NOT lowered yet, because the floor is coupled to [KEEPALIVE_AFTER_MS], not just
-         * [KEEPALIVE_PERIOD_MS] as the earlier rationale ("two keep-alive periods, so a silence write
-         * can never outrun the buffer") had it: with blocking writes the track sits near FULL in
-         * steady state, and when the stream stops the first silence write cannot land until
-         * KEEPALIVE_AFTER_MS later — so the buffer drains by that much first, then oscillates between
-         * (floor - KEEPALIVE_AFTER_MS) and (floor - KEEPALIVE_AFTER_MS + KEEPALIVE_PERIOD_MS). The
-         * margin against underrun is therefore floor - KEEPALIVE_AFTER_MS = 150 ms, against a sweeper
-         * that can be a 100 ms tick late plus a HAL period. Cutting the floor to ~250 ms leaves ~0
-         * margin; the correct A10 change is to lower KEEPALIVE_AFTER_MS and the floor together, once
-         * the FIRST AUDIO OUT number says how much there is to win.
+         * It is also when a CALL or ALERT is first heard: AudioFlinger does not mix a fresh MODE_STREAM
+         * track until its buffer has filled once. Siri and navigation start earlier, at
+         * [SPEECH_START_MS], and keep this size for the silence fill: [keepAlive] writes
+         * [KEEPALIVE_PERIOD_MS] at a time and truncates into anything smaller.
          */
         const val TRACK_BUFFER_MIN_MS = 2 * KEEPALIVE_PERIOD_MS
+        /**
+         * How much of a Siri answer or a navigation prompt is written before it starts to play (A10,
+         * owner's go-ahead 2026-12-21). Until then both waited for the whole [TRACK_BUFFER_MIN_MS]
+         * ([startFrames] has the car's figures). 150 ms is five Siri access units; upstream's macOS
+         * player gives speech no pre-fill at all, and it played clean there (docs/carplay/06_AV_PIPELINE.md).
+         *
+         * It is also all that covers a late access unit, so the `released` line reports how low it
+         * ran ([SpeechCushion]). Siri's stream ending now empties the track about 100 ms before the
+         * first silence write ([KEEPALIVE_AFTER_MS]); nothing is being said then, and closing that
+         * gap by filling sooner would put silence inside speech that is only late.
+         */
+        const val SPEECH_START_MS = 150L
         /**
          * Only fill once the stream has actually stopped DELIVERING — measured on [Sink.lastAuAt],
          * the last AU of any loudness, NOT on [Sink.lastAudioAt] (last loud frame). iOS streams
@@ -268,9 +273,8 @@ class VoiceRouter(
         /**
          * Track underruns a released sink may show before its summary is a `W`. One, because the
          * pre-fill is 400 ms against a ~450 ms fill grace and a late sweep tick can lose that race
-         * once per stream start (docs/13 §3 rule 2); the keep-alive's own margin is 150 ms, so a
-         * second episode is a silence-fill that arrived late — inaudible in itself, but the shape
-         * that becomes audible under load.
+         * once per stream start (docs/13 §3 rule 2). A Siri or navigation track spends its one when the
+         * stream ends ([SPEECH_START_MS]). Whether speech itself broke up is [SpeechCushion.ranDry].
          */
         const val UNDERRUN_TOLERANCE_PER_SINK = 1
     }
@@ -787,6 +791,11 @@ class VoiceRouter(
          *  whether the first-audio-out line has been printed for it. */
         @Volatile private var configuredAt = 0L
         @Volatile private var trackBufferMs = 0
+        /** What the track holds before it starts to play: [Purpose.startMs], or the whole buffer. */
+        @Volatile private var trackStartMs = 0
+        /** Frames written to the current track, silence included, and how low it ran. Under [lock]. */
+        private var framesWritten = 0L
+        private var cushion = SpeechCushion()
         @Volatile private var firstOutSeen = false
         /** Logged once per sink on the first failed keep-alive write, reset on the next success. */
         private var keepAliveFailLogged = false
@@ -809,7 +818,7 @@ class VoiceRouter(
             firstOutSeen = true
             val now = android.os.SystemClock.elapsedRealtime()
             log.i("${p.label}: FIRST AUDIO OUT +${now - configuredAt}ms after configure " +
-                  "(track buffer ${trackBufferMs}ms, $ausFed AUs written)")
+                  "(track buffer ${trackBufferMs}ms, starts at ${trackStartMs}ms, $ausFed AUs written)")
             SessionTrace.met(expectName)
             SessionTrace.Board.up(boardName, boardDetail())
         }
@@ -839,7 +848,7 @@ class VoiceRouter(
 
         fun stats(): String =
             "$ausFed AUs, $ausDroppedFull dropped, $ausDiscardedPaused discarded-paused, " +
-            "$silenceWrites silence writes, $underruns track underruns"
+            "$silenceWrites silence writes, $underruns track underruns, ${cushion.report()}"
 
         /**
          * Keep the track in PLAYSTATE_PLAYING through gaps in the stream, by writing paced silence.
@@ -894,7 +903,10 @@ class VoiceRouter(
                     // NON-blocking is right here even though feed() blocks: a short silence write is
                     // harmless (the next one tops up), and the sweeper serves every sink.
                     val w = tk.write(buf, 0, buf.size, AudioTrack.WRITE_NON_BLOCKING)
-                    if (w > 0) { silenceWrites++; silenceWritesTotal.incrementAndGet() }
+                    if (w > 0) {
+                        silenceWrites++; silenceWritesTotal.incrementAndGet()
+                        framesWritten += w / (2 * maxOf(channels, 1))
+                    }
                     keepAliveFailLogged = false
                 }.onFailure {
                     nextSilenceAt = 0L
@@ -952,11 +964,25 @@ class VoiceRouter(
         /** Last focus state seen, so every transition logs old -> new and gates [keepAlive]. */
         @Volatile private var focusState = AudioManager.AUDIOFOCUS_GAIN
 
+        /**
+         * Move [t]'s start point to [Purpose.startMs], before its first `play()`. Returns the point in
+         * force in ms, or null when the track still waits for its whole buffer: a purpose without one,
+         * Android before 12, or a refusal, which costs the old delay and nothing else.
+         */
+        private fun startEarly(t: AudioTrack, r: Int): Int? {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return null
+            val frames = startFrames(p.startMs, r, t.bufferSizeInFrames) ?: return null
+            return runCatching { t.setStartThresholdInFrames(frames) }
+                .onFailure { log.w("${p.label}: start point refused (${it.javaClass.simpleName}) — waits for the whole buffer") }
+                .getOrNull()?.let { (it.toLong() * 1000 / r).toInt() }
+        }
+
         fun configure(r: Int, c: Int) {
             val now = android.os.SystemClock.elapsedRealtime()
             if (configureFailedAt != 0L && now - configureFailedAt < CONFIGURE_RETRY_MS) return
             var mc: MediaCodec? = null
             var tk: AudioTrack? = null
+            var earlyMs: Int? = null
             try {
                 val attrs = AudioAttributes.Builder()
                     .setUsage(p.usage).setContentType(p.content).build()
@@ -1005,7 +1031,7 @@ class VoiceRouter(
                     .setBufferSizeInBytes(bufBytes)
                     .setTransferMode(AudioTrack.MODE_STREAM)
                     .build()
-                    .also { t -> try { t.play() } catch (e: Throwable) { runCatching { t.release() }; throw e } }
+                    .also { t -> try { earlyMs = startEarly(t, r); t.play() } catch (e: Throwable) { runCatching { t.release() }; throw e } }
 
                 val fmt = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, r, c)
                 fmt.setInteger(MediaFormat.KEY_AAC_PROFILE,
@@ -1015,6 +1041,8 @@ class VoiceRouter(
                 mc.configure(fmt, null, null, 0)
                 mc.start()
 
+                framesWritten = 0L
+                cushion = SpeechCushion()
                 codec = mc; track = tk; rate = r; channels = c
                 isConfigured = true
                 configureFailedAt = 0L
@@ -1022,6 +1050,7 @@ class VoiceRouter(
                 lastAuAt = now
                 configuredAt = now
                 trackBufferMs = (bufBytes.toLong() * 1000 / (r.toLong() * frameBytes)).toInt()
+                trackStartMs = earlyMs ?: trackBufferMs
                 firstOutSeen = false
                 log.i("${p.label}: AAC-ELD ${r}Hz ${c}ch -> AudioTrack(usage=${p.usage}, buffer ${trackBufferMs}ms), decoder=${mc.name}")
                 SessionTrace.Board.up(boardName, boardDetail())
@@ -1076,6 +1105,7 @@ class VoiceRouter(
             val c = codec ?: return
             val t = track ?: return
             try {
+                cushion.arrived(lastAuAt, framesWritten, t.playbackHeadPosition.toLong() and 0xFFFFFFFFL, rate)
                 val inIdx = c.dequeueInputBuffer(10_000)
                 if (inIdx >= 0) {
                     // Once dequeued the index MUST be queued back on every path. Input buffers are a
@@ -1135,6 +1165,7 @@ class VoiceRouter(
                                 break
                             }
                             off += w
+                            framesWritten += w / (2 * maxOf(channels, 1))
                         }
                     }
                     c.releaseOutputBuffer(o, false)

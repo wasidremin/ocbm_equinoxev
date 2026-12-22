@@ -173,6 +173,10 @@ the media track because another purpose started.
 > alert, that is a **true positive**, not a false alarm, and the fix is A10's — lower
 > `KEEPALIVE_AFTER_MS` and the floor together, or give ALERT its own smaller floor since it is the
 > one purpose that does not silence-fill.
+>
+> **Measured to 2026-12-20:** 11 alert sinks in the car all reached `FIRST AUDIO OUT`, after 398–870 ms,
+> so an alert that lasts plays. One shorter than 400 ms is still untested. The fix, if it is needed, is
+> now one value: `Purpose.ALERT`'s `startMs` (rule 2 below).
 
 ### Decoding the voice seam
 
@@ -205,7 +209,18 @@ Rules 2 and 3 diverge between the two sinks (rule 3 is still an open code defect
    FLOOR under a rate-derived 400 ms minimum (the code's own comment records that the old rate-blind
    `maxOf(minBuf, 4096) * 4` was too small at 16 kHz mono). `AacPlayer.buildTrack()` uses
    `maxOf(getMinBufferSize(), 8192) × 2` — half the multiple, floored at 8192 bytes, no time-derived
-   minimum. Neither path "prefills" PCM before calling `play()`; both start the track playing as soon
+   minimum. **Siri and navigation start before the buffer is full (2026-12-21, unverified on the car).**
+   A streaming track makes no sound until it holds its start point, which is the whole buffer unless set.
+   In the car to 2026-12-20 (uploads repeat lines; duplicates removed) the first sound came a median
+   621 ms after a Siri sink opened (122) and 597 ms after a navigation one (30), with 15–16 access units
+   of 30 ms and 41–42 of 10 ms written: the 400 ms. `Purpose.startMs` now sets that point to
+   `SPEECH_START_MS` = 150 ms for those two, through `AudioTrack.setStartThresholdInFrames` (Android 12),
+   and the buffer keeps its size for the silence fill. CALL and ALERT are unchanged. On the emulator,
+   with made-up 48 kHz stereo frames at speaking pace, 13 call tracks started after 40–57 units and 28
+   Siri and navigation tracks after 16–36. The cost is less cover for a late unit: with the emulator
+   overloaded two of the 28 ran dry for one or two units and no call did. Each `released` line now says
+   how low the track ran (`SpeechCushion`: `least cushion Nms, ran dry N×, longest AU gap Nms`).
+   Neither path "prefills" PCM before calling `play()`; both start the track playing as soon
    as it is built and let the codec feed it from empty.
    **MEASURED 2026-09-09: the media sizing is too small.** `[aac ] stopping — 843 frames played,
    0 dropped (no track), 6 underruns`. There is no DEEP_BUFFER mixPort on this unit (§1), so that
@@ -563,6 +578,8 @@ an activity-based gate would clip the onset.
   so when they fell is not known; per-underrun logging is the first step if a call ever sounds
   broken up. On 2026-11-03 (228) the rate varied by call: 18 in 10,889 AUs (22:40–22:45 UTC) and
   173 in 12,632 (22:53–23:00), about 27 a minute. The owner reported no problem with either call.
+  From 2026-12-21 the release line separates breaks during the call (`ran dry N×`) from the drain at
+  its end, and gives the longest wait between two access units.
 - **Hang-up mutes the first 3 s of resumed music (2026-11-02).** iOS tore the telephony stream
   down at 17:20:58.59 and set media up again at 17:20:58.71. The call sink still held its focus
   until its idle release at 17:21:01.59, so media's track ran at gain 0 for 117 frames (about
