@@ -108,8 +108,9 @@ object AdapterSession {
         mic = uplink
     }
 
-    // Touches, telephony, commands (Siri) and nav keys can change the app iOS shows, so each tells
-    // MapsWatch, which otherwise treats a lost Maps card as a misread. Media keys and night mode cannot.
+    // Touches, telephony, Siri and nav keys can change the app iOS shows, so each tells MapsWatch, which
+    // otherwise treats a lost Maps card as a misread, and which the startup autoplay asks whether the
+    // driver has acted. Media keys, night mode and limited UI ([changesTheApp]) cannot.
     fun sendTouch(phase: Byte, nx: Float, ny: Float, finger: Int = 0): Boolean {
         if (phase == Ocbm.TOUCH_DOWN) MapsWatch.noteInput()
         return client?.sendTouch(phase, nx, ny, finger) == true
@@ -124,7 +125,7 @@ object AdapterSession {
         client?.sendMediaButton(index) == true
 
     fun sendCommand(cmd: Byte): Boolean {
-        MapsWatch.noteInput()
+        if (changesTheApp(cmd)) MapsWatch.noteInput()
         return client?.sendCommand(cmd) == true
     }
 
@@ -521,3 +522,13 @@ object AdapterSession {
         log.i("modes resources: $text")
     }
 }
+
+/**
+ * Pure: whether [cmd] can change the app iOS shows, so that sending it counts as input. Limited UI
+ * cannot, and nobody presses it: the app sends it as a session comes up and whenever the car stops or
+ * moves off. It counted until 2026-12-22, and at all 5 starts of 2026-12-20 whose music was already
+ * going at the autoplay's look, the one sent 10 to 20 ms into the session stood Now Playing down as
+ * "USER_ACTED" with no touch in the log.
+ */
+internal fun changesTheApp(cmd: Byte): Boolean =
+    cmd != Ocbm.CMD_LIMITED_UI_ON && cmd != Ocbm.CMD_LIMITED_UI_OFF

@@ -39,7 +39,7 @@ Adapter firmware installs it (T20); before that, or for the boot path, a bench i
 | T38 Turn alert on the driver display | New 2026-11-26, not started |
 | T39 Settings per iPhone | Built 2026-11-26 (the sound, the media pane, the screen layout); unit tests; works in the car (owner, 2026-12-22) |
 | T40 Own range and battery on the drive card | Built 2026-12-01 in place of the power line (Play 276), the fuel gauge 2026-12-03 (Play 277), the arrival on the gauge's row when docked 2026-12-04 (Play 278); unit tests and the emulator's drawing, works in the car (owner, 2026-12-22) |
-| T41 Calls on the rail; Spotify to Now Playing | Built 2026-12-03 (the call pill removed, the phone button green / red, the mic mutes, initials on the driver display; startup opens Spotify by URL, then Now Playing; Play 277). 2026-12-13: Now Playing reached in 1 of 3 starts in the car, so the wait for the phone is 30 s and one run per session (Play 280); then asked for 1.5 s after PLAY, again once the phone plays, and with music already going; unit tests. The button and the initials work in the car (owner, 2026-12-22); mute not tried; Now Playing still varies (`04_OPEN_ITEMS.md`) |
+| T41 Calls on the rail; Spotify to Now Playing | Built 2026-12-03 (the call pill removed, the phone button green / red, the mic mutes, initials on the driver display; startup opens Spotify by URL, then Now Playing; Play 277). 2026-12-13: Now Playing reached in 1 of 3 starts in the car, so the wait for the phone is 30 s and one run per session (Play 280); then asked for 1.5 s after PLAY, again once the phone plays, and with music already going; unit tests. The button and the initials work in the car (owner, 2026-12-22); mute not tried. 2026-12-22: Now Playing asked for in 22 of 35 starts since 2026-12-19; the 5 with music already going were stood down by the app's own limited-UI message, fixed, not yet on the car (`04_OPEN_ITEMS.md`) |
 | T42 The Wi-Fi icon on the top bar | Built 2026-12-04 as an iPhone-hotspot link (Play 278), which stayed dark in the car; changed 2026-12-07 to a Wi-Fi icon for any Wi-Fi; unit tests and the emulator, works in the car (owner, 2026-12-22) |
 | T43 The microphone on the top bar | Built 2026-12-09: a green microphone left of the Wi-Fi icon while CarPlay has the car's mic open; unit tests and the emulator's drawing, works in the car (owner, 2026-12-22) |
 
@@ -1627,7 +1627,7 @@ against this app:
 | Turn alert (the cluster arrow flashes before the turn) | enigy/carlink | no: T38 |
 | Settings per iPhone | enigy/carlink | the order and schedule only (T12, T35): T39 |
 | "A phone was plugged in: switch, or stay?" | mossyhub/openautolink | no; wireless only here, so little use |
-| Pinch-to-zoom | openautolink | **corrected 2026-11-26:** declared, but the app sent one finger; built that day (`av/TouchFingers`) |
+| Pinch-to-zoom | openautolink | **corrected 2026-11-26:** declared, but the app sent one finger; built that day (`av/TouchFingers`); works in the car (owner, 2026-12-22) |
 | Netflix and YouTube on the screen, 4K | Carlinkit and Ottocast AI boxes | no, on purpose (Left off) |
 | Spatial Audio | Pioneer, CES 2026 | no (Left off) |
 | Dashcam | aftermarket head units | no (Left off) |
@@ -1811,6 +1811,24 @@ the driver has acted since the first ask; and a phone already playing at the sta
 which input counts as the driver's. Asked before Spotify plays, Now Playing may show the app that played
 last until the second ask. *Verified:* `AutoPlayTest` (the 17.6 s start, the start with music going, a
 phone that plays at once asked once), the app's 707 tests. *Not yet:* the car; the emulator has no phone.
+
+*2026-12-22, the owner: "It varies".* The uploads now hold 35 starts since 2026-12-19 (Play 281 and 282). 22
+asked for Now Playing once the phone played. The other 13:
+
+| Starts | Why | |
+|---|---|---|
+| 5 | The music was already going at the look, and the app's own limited-UI message, sent 10 to 20 ms into the session, counted as the driver's input (`USER_ACTED`, no touch in the log) | Fixed |
+| 5 | The car refused the audio focus for 20 s: one call or Siri, four with CarPlay off the screen | Open (`04_OPEN_ITEMS.md`) |
+| 2 | The driver pressed play themselves (2026-12-20 20:54, 2026-12-21 00:37) | As meant |
+| 1 | The driver left the CarPlay screen 2 s after PLAY and the phone never played (2026-12-20 14:25) | As meant |
+
+`AdapterSession.sendCommand` noted input for every command, and limited UI is a command: it goes out at every
+session up and whenever the car stops or moves off. Only a command that can change the app counts now
+(`changesTheApp`), which also stops `MapsWatch` from taking a stop at a light for a possible app switch.
+*Withdrawn:* counting media audio that arrives as playing (proposed earlier that day from two starts). The
+phone can open its media stream before it plays: on 2026-12-20 14:25 and 2026-12-22 11:31 frames came 5 s before
+PLAY with the status still stopped, so the rule would have asked too early and skipped the ask that counts.
+*Verified:* `ChangesTheAppTest`. *Not yet:* the car; the emulator has no phone.
 
 ## T42. The Wi-Fi icon on the top bar (raised and built 2026-12-04, changed 2026-12-07)
 

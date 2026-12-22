@@ -1049,6 +1049,10 @@ the phone played 17.6 s after PLAY and the driver tapped the screen just before,
 cycle the music went on from before and got nothing. Now Playing is now asked for 1.5 s after PLAY whether
 the phone plays or not, again once it plays, and once at a start where the music is already going; the
 phone has played 0.2 to 20.2 s after PLAY since October, so waiting for it was the wrong condition.
+*Fixed 2026-12-22:* at all 5 starts of 2026-12-20 with the music already going, the app's own limited-UI
+message, sent as the session came up, counted as the driver's input and stood Now Playing down. Only a
+command that can change the app iOS shows counts now (`ocbm/AdapterSession.kt` `changesTheApp`). Input the
+app sends by itself must never pass for the driver's.
 
 ## 15. The top bar: ten CarPlay-style tiles (v211, regrouped 2026-10-23, Now Playing 2026-11-02)
 

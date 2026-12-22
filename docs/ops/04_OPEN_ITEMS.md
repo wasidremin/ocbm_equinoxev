@@ -155,19 +155,16 @@ own log line counted; the closed ones are listed at the end of this section with
 
 **Still open**
 
-- **Pinch-to-zoom does nothing in the car (owner, 2026-12-22; built 2026-11-26, Play 273).** The app and
-  adapter code read right: the car's uploads show the two-finger screen declared
-  (`touchScreenSupportsMultiTouch: true`) and the new touch lines (`touch down finger N`). But the uploads
-  since hold 21 touches, all finger 0, so no attempt was captured and where the second finger is lost is not
-  known. Next: in Park, Apple Maps open, pinch three times and upload the log. `touch down finger 1` there
-  means the car delivers it and the fault is at the adapter or the phone; its absence means the head unit
-  never gives the app a second pointer. `av/TouchFingers`, `docs/carplay/06_AV_PIPELINE.md` touch Phase 2.
-- **A start does not always reach Spotify's Now Playing (T41; owner, 2026-12-22: "It varies").** Of the five
-  uploaded starts since 2026-12-13 that got as far as PLAY, two asked once the phone played, one was stood down by a
-  touch, and two ended `NOT_PLAYING` after 30 s. In both of those the phone's media audio was arriving
-  while its playback status said stopped (2026-12-13 20:51 UTC: `status=0`, and 2,000 frames played by
-  20:52:40; 2026-12-20 14:25: `status was 0`, 500 frames by 14:25:08), and `AutoPlay.nowPlayingStep` trusts
-  the status alone. Proposed, not built: count media audio arriving as playing.
+- **A start with the music already going now lands on Now Playing (T41, fixed 2026-12-22): not yet on the
+  car.** All 5 such starts on 2026-12-20 logged `now playing not opened — USER_ACTED` with no touch: the app's own
+  limited-UI message counted as the driver's input (`ocbm/AdapterSession.kt` `changesTheApp`; the full count is
+  in `08_FUTURE_TASKS.md` T41). To see: `phone already playing; Now Playing next`, then
+  `now playing by url sent=true 0ms after the look`. A reconnect in mid-drive with music going lands there too.
+- **No music after a connect with CarPlay off the screen (2026-12-20, 4 starts: 17:55, 17:59, 19:38 and
+  19:40 UTC).** The car refused the app the audio focus for the 20 s the autoplay tries
+  (`autoplay: gave up … no focus or HID channel`), and no picture or sound came in any of the four sessions
+  (`vid=0/…`, `aud=0/0/0`). Not known: what held the audio. A fifth, at 16:55, was during
+  a call or Siri, which is right.
 - **Mute from the rail (T41): never tried in the car** (owner, 2026-12-22; no `rail mute sent` in any
   upload). On a call, press the mic capsule and ask the other end whether they hear silence.
 - **The voice button during a waiting call (263, issue #4): not seen.** It answers a ringing call
@@ -257,7 +254,10 @@ the car's uploads through 2026-12-20, which cover only some drives). Reopen any 
 - *The drive card's fuel gauge, range and battery (T40):* the battery matches the car's and the range is
   believable. Not measured: whether it falls a mile per mile driven through the cold.
 - *Calls on the rail (T41):* the button green ringing and red answered, and the caller's initials on the
-  driver display. Mute and the start on Now Playing stay open, above.
+  driver display. Mute and the start with music already going stay open, above.
+- *Pinch-to-zoom (2026-11-26, Play 273):* works (owner, 2026-12-22, on that day's drive, having seen
+  nothing happen before). The upload has four pinches at 23:15 UTC, each with `touch down finger 1` and
+  `sent=true`; no earlier upload holds a second finger, so why it did nothing before is not known.
 - *The Wi-Fi icon (T42)* (5 lines on 2 days) and *the microphone on the top bar (T43)* (no line uploaded).
 - *The driver display's map stays up after the start (2026-12-09).* The one more try after an early cover
   has not been seen to run in an upload.
