@@ -57,7 +57,7 @@ canonical control, box-autonomous page-on-boot) are **not** open items and are n
 ### GM app and the car (Equinox EV), re-checked 2026-11-26
 
 Car-side items. The owning document holds the detail; this list only says what is open. Play
-high-water mark: versionCode 282 (`4.0+settings-adopt`, 2026-12-20; `host/gm_ccpa/docs/14_LESSONS_LEARNED.md` §6).
+high-water mark: versionCode 283 (`4.0+start-fixes`, 2026-12-22; `host/gm_ccpa/docs/14_LESSONS_LEARNED.md` §6).
 Re-checked 2026-11-26 against the car's uploads through 2026-11-26 00:49 UTC (app 269): each item's
 own log line counted; the closed ones are listed at the end of this section with that evidence.
 
@@ -116,7 +116,7 @@ own log line counted; the closed ones are listed at the end of this section with
   asked for an upload with the range set to All (the car keeps three days), which covers the 2026-12-10
   evening drive and the 04:16 wake. Emulator-checked; not yet on the car.
 
-- **Siri and navigation start sooner (A10, built 2026-12-21, not yet published).** Both now start playing
+- **Siri and navigation start sooner (A10, built 2026-12-21, Play 283).** Both now start playing
   with 150 ms in the track instead of the full 400 ms (`VoiceRouter.SPEECH_START_MS`; calls and alerts
   unchanged). In the car before this, the first sound came a median 621 ms (Siri) and 597 ms (navigation)
   after the sink opened. On the next drive, use Siri and take a few spoken directions, then read:
@@ -130,7 +130,8 @@ own log line counted; the closed ones are listed at the end of this section with
   tile said "Connect your iPhone" until a Restart Session (detail in `14_LESSONS_LEARNED.md` §15). To
   see (the owner has seen it return to CarPlay, 2026-12-22; no upload has the lines yet): `settings screen made while a CarPlay session runs — taking it as running`, then `session still
   live — restoring the CarPlay screen`. **Still open: why the settings screen was destroyed.** The next
-  one logs `settings screen destroyed — <why>`. Unit tests only; not yet on the car.
+  one logs `settings screen destroyed — <why>`. Play 282 has run in the car since 2026-12-20; neither line is
+  in the uploads through 2026-12-22, so the case has not come up again.
 - **Connection state, log hand-off and lyrics with no artist (2026-11-27, Play 274).** In
   the car, off Wi-Fi: Settings ▸ Advanced's data row starts "No connection now", and Upload logs says
   the car has no connection and the logs go by themselves; on arriving home the row turns to "Now on
@@ -155,8 +156,8 @@ own log line counted; the closed ones are listed at the end of this section with
 
 **Still open**
 
-- **A start with the music already going now lands on Now Playing (T41, fixed 2026-12-22): not yet on the
-  car.** All 5 such starts on 2026-12-20 logged `now playing not opened — USER_ACTED` with no touch: the app's own
+- **A start with the music already going now lands on Now Playing (T41, fixed 2026-12-22, Play 283): not yet
+  on the car.** All 5 such starts on 2026-12-20 logged `now playing not opened — USER_ACTED` with no touch: the app's own
   limited-UI message counted as the driver's input (`ocbm/AdapterSession.kt` `changesTheApp`; the full count is
   in `08_FUTURE_TASKS.md` T41). To see: `phone already playing; Now Playing next`, then
   `now playing by url sent=true 0ms after the look`. A reconnect in mid-drive with music going lands there too.
