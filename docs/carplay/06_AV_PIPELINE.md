@@ -1780,7 +1780,8 @@ transport between them.**
   2026-11-26:** this fork's GM app did not: `CarPlayActivity.onTouch` sent only its first pointer, as
   finger 0, so with the two-finger descriptor declared a pinch reached the phone as a one-finger drag.
   From 2026-11-26 it sends each of up to two pointers under its own finger number
-  (`av/TouchFingers`, pure, `TouchFingersTest`); a third finger is not sent. Not yet tried in the car.
+  (`av/TouchFingers`, pure, `TouchFingersTest`); a third finger is not sent. **In the car it does
+  nothing** (owner, 2026-12-22); where the second finger is lost is not known (`docs/ops/04_OPEN_ITEMS.md`).
   (The macOS host, whose two-finger handler was an empty stub, was removed on 2026-10-27.)
 - **Phase 3 — buttons/commands: DONE** (task #35). `INPUT_MEDIA_BTN` (media buttons, HID uid 2),
   `INPUT_NAV` (D-Pad, uid 3, flag-gated), `INPUT_KNOB` (uid 4), `INPUT_TELEPHONY` and `INPUT_COMMAND` all

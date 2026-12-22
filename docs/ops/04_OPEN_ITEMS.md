@@ -90,33 +90,6 @@ own log line counted; the closed ones are listed at the end of this section with
   update that carries it, every start should still show `AP up: …` in the box log and the phone should
   join; nothing else changes. A boot whose `[radio_hal] already converged (AP running on …)` comes with
   no `hostapd starting on` line before it is this fault, which the port should have ended. Not benched: the adapter was not plugged in.
-- **After-drive summary (T28, built 2026-11-24, in Play 270).** After a drive of a mile or more,
-  shift into Park: the card should show over CarPlay for 30 s, close at a tap or on leaving Park, and
-  the log should say `drive summary: <m> m, <Wh> Wh, …` with its numbers matching the drive's record in
-  Insights ▸ Trips once it closes (4 min later). A short hop logs `not shown (<m> m)`. The tap has not
-  been checked anywhere yet. Seen in the car 2026-11-29 and 11-30 (shown, closed after 30 s and on
-  leaving Park). Since Play 275 (2026-11-30): after a short stop that showed it (the school drop-off),
-  the final Park a mile or more on shows it again for the whole drive.
-- **The drive card's own range and battery (T40, built 2026-12-01, Play 276).** On a drive,
-  the card's row under its line shows a fuel gauge, "N mi" and the battery to a tenth of a percent
-  (gauge since 2026-12-03, Play 277; docked, the battery on arrival on the same row since 2026-12-04, Play
-  278). Compare the percentage
-  once with the car's own (the app's is the energy over 84.59 kWh). Once a mile the log says
-  `drive card: battery P%, range N m at R Wh/km, car's M m`; over a few cold drives, the card's range
-  should fall about a mile per mile driven where the car's wanders (0.65 to 1.52 in October).
-- **Calls on the rail, and Spotify to Now Playing (T41, built 2026-12-03, Play 277).** On the
-  first call: the rail's phone button green while it rings and red once answered, and the mic capsule
-  mutes and unmutes (`rail mute sent=true, now MUTED`). Mute has never been tried in the car, so check the
-  other end hears silence. The driver display's call card shows the caller's initials. At startup the
-  log should read `autoplay: open spotify by url sent=true`, then `autoplay: now playing by url sent=true`,
-  and CarPlay should rest on Spotify's Now Playing. Since 2026-12-13 (one run per session, 30 s for the
-  phone to play): one `autoplay: open spotify` per start, PLAY about 1.5 s after it, and no autoplay line
-  later in a drive. Since the second change that day (Now Playing asked for 1.5 s after PLAY, again once
-  the phone plays, and at a start where the music is already going): `now playing by url sent=true …
-  (before the phone plays; again when it does)`, then `… (the phone plays)`; or, with music already
-  going, `not sent — phone already playing; Now Playing next` and one `… (the phone plays)`. Say whether
-  the first ask showed Spotify's Now Playing or the app that played last, and whether a start still
-  rests on Spotify's main screen.
 - **The adapter stalls in its restart after an update from the app (2026-12-01 and 2026-12-13).** Both
   times the app installed adapter firmware with a session live, the adapter began its reboot and then
   hung: still on USB, not answering, for 75 s (2026-12-01) and 126 s (2026-12-13, ended by the owner's
@@ -132,20 +105,6 @@ own log line counted; the closed ones are listed at the end of this section with
   armed through the reboot (a SIGKILL to the feeder before `reboot`) so a hang resets within 60 s, and fix
   what hangs. `fw_apply.sh` is installed by hand, so this goes on by bench install, not by Play. Until
   then: update the adapter when parked.
-- **The Wi-Fi icon (T42, changed 2026-12-07).** On home Wi-Fi or the phone's hotspot, a Wi-Fi fan shows
-  in the top bar left of the pin and the log says `topbar: car on Wi-Fi: yes`; on the car's modem or with
-  no connection, no icon. (Play 278's iPhone-hotspot link stayed dark in the car and is gone.)
-- **The microphone on the top bar (T43, built 2026-12-09).** While Siri listens or a call is up, a green
-  microphone shows in the top bar left of the Wi-Fi icon, with GM's own green indicator still at the bottom
-  right, and the log says `topbar: car mic open for CarPlay: yes`; it goes when Siri or the call ends.
-- **The driver display after an early cover (2026-12-09).** On 2026-12-07 GM covered the map 6.6 s after
-  it opened, with its map page still selected, and the map stayed off for 5½ minutes. Now such a cover is
-  answered once per connect: the log says `map window covered N s after it opened … one more try in 3s`,
-  then `opening the map window … (one more try after GM covered it early, launch 2 of 3)`. To see: whether
-  the second window stays (if GM covers it too, the wait may need to be longer). Also new: turning
-  "CarPlay on the driver display" off and on during a drive brings the map back at once (`map ON
-  (Settings; this connect declared the driver display, so the map opens now)`); before, it waited for the
-  next connect. Emulator-checked on a simulated display; not yet on the car.
 - **A morning start after the car woke dark (2026-12-12).** On 2026-12-11 the car powered the adapter
   at 04:16 with the screens off, the wait for USB permission gave up in the dark, and at 05:42 the car
   woke with the black hidden cluster screen in front; CarPlay came only when the driver left it, 52 s
@@ -169,15 +128,15 @@ own log line counted; the closed ones are listed at the end of this section with
   settings screen was destroyed as the adapter was unplugged for a USB hub, and the one opened later
   did not know CarPlay was running behind the car's home screen: it stayed on settings and its Spotify
   tile said "Connect your iPhone" until a Restart Session (detail in `14_LESSONS_LEARNED.md` §15). To
-  see: `settings screen made while a CarPlay session runs — taking it as running`, then `session still
+  see (the owner has seen it return to CarPlay, 2026-12-22; no upload has the lines yet): `settings screen made while a CarPlay session runs — taking it as running`, then `session still
   live — restoring the CarPlay screen`. **Still open: why the settings screen was destroyed.** The next
   one logs `settings screen destroyed — <why>`. Unit tests only; not yet on the car.
 - **Connection state, log hand-off and lyrics with no artist (2026-11-27, Play 274).** In
   the car, off Wi-Fi: Settings ▸ Advanced's data row starts "No connection now", and Upload logs says
   the car has no connection and the logs go by themselves; on arriving home the row turns to "Now on
   Wi-Fi" and the logs arrive once (not twice). Car data used this month stops growing while nothing
-  can be sent. Play an album: each song shows lyrics if it is in the package, and a song that is not
-  says why in the media pane (`14_LESSONS_LEARNED.md` §13.5; T24).
+  can be sent. (Lyrics through an album work: owner,
+  2026-12-22.)
 - **Wi-Fi only and the redaction fix (2026-11-26, Play 271).** Settings ▸ Advanced ▸ Wi-Fi only
   (`host/gm_ccpa/docs/14_LESSONS_LEARNED.md` §13.5): with it on, on the car's modem the log shows
   `request held: Wi-Fi only` and `background telemetry uploads paused: Wi-Fi only`, Car data used this
@@ -185,37 +144,35 @@ own log line counted; the closed ones are listed at the end of this section with
   adapter's `MGMT_INFO` is now wrapped at commas (`logging/LogWrap.kt`): the next upload's `"devices"`
   lines should carry only `<REDACTED:MAC_ADDRESS:…>`.
 
-- **Loudness by speed (T36, 2026-11-26, Play 272; ten steps 2026-12-01, not yet published).** On by
-  default (step 3; a phone that had Gentle reads 3, Strong 6). In the car: at motorway speed press + or −
-  in Settings ▸ Screen & Sound until the music sits right; each press is heard at once and logs
-  `loudness by speed (<step>): … volume +v dB, … limiter -x dB`. Then check the same step at 40 to 60 mph
-  (half to two thirds of the lift) and in town (none). Listen for pumping on loud tracks at high steps (a
-  limiter figure below about -6 dB means it is working hard), and watch for `framesDropped`/underrun lines
-  rising (the shaping runs on the audio thread).
 
-- **The equalizer (T37, 2026-11-26, Play 272).** Settings ▸ Screen & Sound ▸ Sound: presets any
-  time, the bands dragged in Park. In the car: a preset logs `equalizer: <preset> [+x …]` and changes the
-  sound; a drag out of Park leaves the bands and says "set in Park"; a drag in Park moves a band and logs
-  the Custom curve when the finger lifts. Listen for distortion at large boosts (the pre-gain and soft
-  knee should stop clipping).
 
 - **The Silverado hotspot mode removed (T33, 2026-11-26, Play 273).** The first drive on the
   build that carries it: CarPlay connects as before (picture, sound, touch, calls, the driver display),
   Settings ▸ Advanced has no Adapter Wi-Fi or Vehicle hotspot rows, and no `wifi_ap: false` subscribe.
   Not benched: the adapter and phone had left the server.
 
-- **Settings per iPhone (T39, 2026-11-26, Play 273).** In the car: with the wife's phone on a
-  drive, change the equalizer (and the pane or layout if wanted); on the owner's next drive the log says
-  `phone settings (…): phone N of 2 drives — its sound, pane and layout put in place` and their own
-  settings are back; the wife's come back on hers. Her first drive after the update logs "first time here".
 
-- **Pinch-to-zoom (2026-11-26, Play 273).** The app now sends two fingers
-  (`av/TouchFingers`; `docs/carplay/06_AV_PIPELINE.md`, touch Phase 2). In the car: pinch to zoom and
-  two-finger rotate in Apple Maps; taps and drags as before. The log shows `touch down finger 1` for the
-  second finger. Not tried anywhere but the unit tests: the emulator cannot inject two-finger touches.
 
 **Still open**
 
+- **Pinch-to-zoom does nothing in the car (owner, 2026-12-22; built 2026-11-26, Play 273).** The app and
+  adapter code read right: the car's uploads show the two-finger screen declared
+  (`touchScreenSupportsMultiTouch: true`) and the new touch lines (`touch down finger N`). But the uploads
+  since hold 21 touches, all finger 0, so no attempt was captured and where the second finger is lost is not
+  known. Next: in Park, Apple Maps open, pinch three times and upload the log. `touch down finger 1` there
+  means the car delivers it and the fault is at the adapter or the phone; its absence means the head unit
+  never gives the app a second pointer. `av/TouchFingers`, `docs/carplay/06_AV_PIPELINE.md` touch Phase 2.
+- **A start does not always reach Spotify's Now Playing (T41; owner, 2026-12-22: "It varies").** Of the five
+  uploaded starts since 2026-12-13 that got as far as PLAY, two asked once the phone played, one was stood down by a
+  touch, and two ended `NOT_PLAYING` after 30 s. In both of those the phone's media audio was arriving
+  while its playback status said stopped (2026-12-13 20:51 UTC: `status=0`, and 2,000 frames played by
+  20:52:40; 2026-12-20 14:25: `status was 0`, 500 frames by 14:25:08), and `AutoPlay.nowPlayingStep` trusts
+  the status alone. Proposed, not built: count media audio arriving as playing.
+- **Mute from the rail (T41): never tried in the car** (owner, 2026-12-22; no `rail mute sent` in any
+  upload). On a call, press the mic capsule and ask the other end whether they hear silence.
+- **The voice button during a waiting call (263, issue #4): not seen.** It answers a ringing call
+  (2026-11-21) and ends a live one (owner, 2026-12-22; no upload has the line). Owner document:
+  `docs/host/01_ANDROID_AND_AAOS.md` "The steering-wheel call key".
 - **Which iPhone first, by schedule (T35, Play 268): a changed order not yet seen.** The weekday-morning
   side works (2026-11-23: the owner's phone first, answering 0.6 to 0.8 s after `page_start`). Every
   start since logged `phones: list phone 1 first, as the adapter has it` (19 to 2026-11-26), with 0 or 1
@@ -224,10 +181,6 @@ own log line counted; the closed ones are listed at the end of this section with
   list's top place, not a window of its own; on an evening with only her phone the first page costs the
   3.2 s miss. To see: `the adapter took it` in the app's log and `phone order kept for Bluetooth's next
   start` in the box log.
-- **The voice button ends a CarPlay call (263, issue #4): half seen.** A press while a call rang answered
-  it (2026-11-21, `while a call rings -> answer sent=true`). Not yet pressed during a live call (`while a
-  call is up -> end sent=true`), nor during a waiting call. Owner: `docs/host/01_ANDROID_AND_AAOS.md`
-  "The steering-wheel call key".
 - **The same host re-attaching re-keys the A/V seams (Play 262): never happened in the car.** No
   `HELLO … reattached=true` in any upload; every re-attach has been a replacement. Benched only
   (`docs/carplay/02_SESSION_LIFECYCLE.md`).
@@ -294,6 +247,20 @@ own log line counted; the closed ones are listed at the end of this section with
   T33), ahead of its protocol check, which passes on its own (`tools/proto_check.py`).
 - **Calibration runs `ScreenModel.measureUi` on the UI thread** (0.3 to 1 s of jank, noted on the
   2026-10-28 drive). Not re-checked.
+
+**Closed 2026-12-22: working in the car** (owner, asked item by item that day; the log counts are from
+the car's uploads through 2026-12-20, which cover only some drives). Reopen any that recurs.
+
+- *Loudness by speed (T36):* 111 log lines on 5 days. *The equalizer (T37):* no line in any upload, so
+  the owner's word alone. *Settings per iPhone (T39):* 9 lines on 3 days.
+- *After-drive summary (T28):* shown on 5 days; a tap closes it.
+- *The drive card's fuel gauge, range and battery (T40):* the battery matches the car's and the range is
+  believable. Not measured: whether it falls a mile per mile driven through the cold.
+- *Calls on the rail (T41):* the button green ringing and red answered, and the caller's initials on the
+  driver display. Mute and the start on Now Playing stay open, above.
+- *The Wi-Fi icon (T42)* (5 lines on 2 days) and *the microphone on the top bar (T43)* (no line uploaded).
+- *The driver display's map stays up after the start (2026-12-09).* The one more try after an early cover
+  has not been seen to run in an upload.
 
 **Closed 2026-11-26: seen working in the car** (owner, 2026-11-26: the built items have been tested in
 the car; the uploads through 2026-11-26 00:49 UTC agree, counts below). Reopen any that recurs.
