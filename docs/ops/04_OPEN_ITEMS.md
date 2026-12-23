@@ -57,7 +57,7 @@ canonical control, box-autonomous page-on-boot) are **not** open items and are n
 ### GM app and the car (Equinox EV), re-checked 2026-11-26
 
 Car-side items. The owning document holds the detail; this list only says what is open. Play
-high-water mark: versionCode 283 (`4.0+start-fixes`, 2026-12-22; `host/gm_ccpa/docs/14_LESSONS_LEARNED.md` §6).
+high-water mark: versionCode 284 (`4.0+auto-corner`, 2026-12-23; `host/gm_ccpa/docs/14_LESSONS_LEARNED.md` §6).
 Re-checked 2026-11-26 against the car's uploads through 2026-11-26 00:49 UTC (app 269): each item's
 own log line counted; the closed ones are listed at the end of this section with that evidence.
 
@@ -162,12 +162,12 @@ own log line counted; the closed ones are listed at the end of this section with
   limited-UI message counted as the driver's input (`ocbm/AdapterSession.kt` `changesTheApp`; the full count is
   in `08_FUTURE_TASKS.md` T41). To see: `phone already playing; Now Playing next`, then
   `now playing by url sent=true 0ms after the look`. A reconnect in mid-drive with music going lands there too.
-- **The turn alert (T38) and the battery readings (T16), built 2026-12-23.** On a route: the turn card
+- **The turn alert (T38) and the battery readings (T16), built 2026-12-23, Play 284.** On a route: the turn card
   pulses in the last seconds before each turn, holds through the braking, and is quiet at a red light; the log has
   one `turn alert: … m to go at … m/s` a turn. Ask the owner whether it is noticed, and whether it annoys.
   The readings show in the drive log only, which stays on the car.
 - **The panel that picks its own card (T32) and the car's figures on the connection screen (T44): built
-  2026-12-23.** On the first drive with them: choose Settings ▸ Cluster ▸ Bottom-right panel
+  2026-12-23, Play 284.** On the first drive with them: choose Settings ▸ Cluster ▸ Bottom-right panel
   holds ▸ Automatic; a route, a call and neither should each bring their card, logged `bottom-right panel: … -> …
   (automatic)`, never while a turn is close. At a start the row under the steps should agree with the car's
   battery and temperature (`waiting screen: battery …`), stay readable beside the Allow dialog, and name last
