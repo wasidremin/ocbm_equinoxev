@@ -260,6 +260,40 @@ class TripLogTest {
         assertEquals(listOf(Trip.Kind.DRIVE, Trip.Kind.CHARGE), out.map { it.kind })
     }
 
+    /** T16, battery health: a capacity reading is worth something only beside the temperature it was taken at. */
+    @Test fun aDriveAndAChargeEachKeepThePacksCapacityBesideTheTemperature() {
+        val r = recorder()
+        r.onBattery(1_000, 60_000.0)
+        r.onProperty(1_000, InsightsData.OUTSIDE_C, 4.0f)
+        r.onProperty(1_000, InsightsData.CAPACITY_WH, 86_100.0f)
+        val end = cruise(r, 10_000, 300, 20.0, 60_000.0, 5.0)
+        // The head unit was killed, and the next morning reads another figure before the drive is closed.
+        val morning = recorder()
+        morning.restore(r.checkpoint(), end + 1_000)
+        morning.onProperty(end + 40_000_000L, InsightsData.CAPACITY_WH, 84_200.0f)
+        morning.onProperty(end + 40_000_000L, InsightsData.OUTSIDE_C, -6.0f)
+        morning.tick(end + 40_000_000L)
+        val d = out.single()
+        assertEquals(86_100.0, d.capWh!!, 0.1)
+        assertEquals(4.0, d.tempC!!, 0.01)
+        // The charge that follows has its own pair, and both come back from the file.
+        out.clear()
+        var t = end + 40_001_000L
+        morning.onProperty(t, InsightsData.CHARGE_STATE, 1)
+        for (i in 0..40) { morning.onBattery(t, 58_000.0 + 50.0 * i); t += 30_000L }
+        morning.onProperty(t, InsightsData.OUTSIDE_C, 9.0f)
+        morning.tick(t + 700_000L)
+        val c = out.last()
+        assertEquals(Trip.Kind.CHARGE, c.kind)
+        assertEquals(84_200.0, c.capWh!!, 0.1)
+        assertEquals("the temperature of the charge, not of the wait after it", -6.0, c.tempC!!, 0.01)
+        for (x in listOf(d, c)) {
+            val back = Trip.fromJson(x.toJson())!!
+            assertEquals(x.capWh!!, back.capWh!!, 0.5)
+            assertEquals(x.tempC!!, back.tempC!!, 0.01)
+        }
+    }
+
     @Test fun theStoreAppendsReloadsAndSurvivesATornLastLine() {
         val dir = Files.createTempDirectory("trips").toFile()
         try {

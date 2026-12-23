@@ -21,7 +21,7 @@ Adapter firmware installs it (T20); before that, or for the boot path, a bench i
 
 | Task | State |
 |---|---|
-| T16 Battery health | New, not started |
+| T16 Battery health | The readings are recorded since 2026-12-23 (capacity and outside temperature on every drive and charge); the view is not started, and could begin with the server's reports back to October |
 | T17 Arrival estimate by road type | New; waits for one more drive's `gap=` lines |
 | T18 "Will I make it" at route start | New, not started |
 | T19 Spotify hand-back | New, not started |
@@ -36,7 +36,7 @@ Adapter firmware installs it (T20); before that, or for the boot path, a bench i
 | T33 Remove the Silverado hotspot mode | Done in code 2026-11-26 (about 7,000 lines, the app's native library with them); unit tests; not yet driven. The app's older documents still describe the mode |
 | T36 Loudness by speed | Built 2026-11-26; reworked 2026-12-01 to ten steps that raise the volume (default 3); unit tests and the emulator's drawing, works in the car (owner, 2026-12-22) |
 | T37 Equalizer | Built 2026-11-26 (Screen & Sound ▸ Sound, default Flat); unit tests and the emulator's drawing, works in the car (owner, 2026-12-22) |
-| T38 Turn alert on the driver display | New 2026-11-26, not started |
+| T38 Turn alert on the driver display | Built 2026-12-23: this app's turn card pulses in the last seconds before a turn; unit tests and the emulator, not yet on the car |
 | T39 Settings per iPhone | Built 2026-11-26 (the sound, the media pane, the screen layout); unit tests; works in the car (owner, 2026-12-22) |
 | T40 Own range and battery on the drive card | Built 2026-12-01 in place of the power line (Play 276), the fuel gauge 2026-12-03 (Play 277), the arrival on the gauge's row when docked 2026-12-04 (Play 278); unit tests and the emulator's drawing, works in the car (owner, 2026-12-22) |
 | T41 Calls on the rail; Spotify to Now Playing | Built 2026-12-03 (the call pill removed, the phone button green / red, the mic mutes, initials on the driver display; startup opens Spotify by URL, then Now Playing; Play 277). 2026-12-13: Now Playing reached in 1 of 3 starts in the car, so the wait for the phone is 30 s and one run per session (Play 280); then asked for 1.5 s after PLAY, again once the phone plays, and with music already going; unit tests. The button and the initials work in the car (owner, 2026-12-22); mute not tried. 2026-12-22: Now Playing asked for in 22 of 35 starts since 2026-12-19; the 5 with music already going were stood down by the app's own limited-UI message, fixed, not yet on the car (`04_OPEN_ITEMS.md`) |
@@ -798,6 +798,16 @@ before a trend means anything; the first view should say how many readings it re
 
 **Done means.** Insights shows usable capacity as a figure and a trend line, with the number of
 readings and the temperature correction stated, and the figure moves with the car's own reading.
+
+**The readings, 2026-12-23** (owner's go-ahead). Until now a charge record carried the capacity and no
+temperature, and a drive the temperature and no capacity, so neither could be corrected. Both now carry both
+(`Trip.capWh`, `Trip.tempC`; `cap` and `tc` in the log): a drive its capacity at the last moving sample and its mean
+outside temperature, a charge the two as it last rose. The car offers no battery temperature: its
+reports name four battery properties, the level, the charge rate, the capacity and the display unit.
+*The months before are not lost:* the server holds the car's reports since October (about 4,000 a month),
+and `HistoryReplayTest` feeds them through this same recorder, so a replay gives the pairs for those drives
+and charges. *Verified:* `TripLogTest` (a drive closed the next morning keeps its own reading). *Not yet:* the car;
+the view.
 
 ## T17. Arrival estimate by road type (raised 2026-11-12)
 
@@ -1726,6 +1736,14 @@ listening.
 **What.** enigy/carlink's idea: the turn card on the driver display pulses or flashes in the last seconds
 before a turn. Builds on `nav/TurnCard`. **Done means.** The owner notices the turn without reading the
 distance.
+
+**Built 2026-12-23** (owner's go-ahead). The card's ground, on the map or in the corner panel, pulses once a second
+toward its accent (blue; orange on the panel). It starts 8 s before the turn at the car's speed, about 90 m
+in town and 250 m on a motorway, or at 30 m when crawling (`nav/TurnAlert.kt`). Once started it holds for that turn:
+by time alone, braking for the turn put it out of reach again, seen on the emulator. Quiet while the car
+stands and for "continue straight". Settings ▸ Cluster ▸ Cards ▸ Turn alert, on by default; switching it on shows
+it for 8 s. *Verified:* `TurnAlertTest` (4), `TurnCardTest`; the emulator, on the map by day and on the panel. *Not
+yet:* the car. The log says `turn alert: <n> m to go at <n> m/s` once a turn.
 
 ## T39. Settings per iPhone (raised 2026-11-26)
 

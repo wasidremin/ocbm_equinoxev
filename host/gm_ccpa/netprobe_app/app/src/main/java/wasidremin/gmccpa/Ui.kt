@@ -1176,6 +1176,12 @@ class LauncherUi(private val act: Activity) {
         }
         dockRow = EqRow(act, "Bottom-right panel holds", dockText(), trailing = dockSeg)
         card.addRow(dockRow)
+        card.addRow(EqRow(
+            act, "Turn alert",
+            "This app's turn card pulses in the last few seconds before a turn, sooner the faster you drive, and not " +
+                "while you are stopped.",
+            trailing = EqToggle(act, cl.turnAlert) { on -> cl.setTurnAlert(act, on) },
+        ))
         lateinit var lanesRow: EqRow
         lanesRow = EqRow(
             act, "Lane guidance", cl.lanesText(),

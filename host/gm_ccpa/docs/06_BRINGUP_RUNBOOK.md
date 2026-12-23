@@ -114,6 +114,7 @@ adb shell "am start -n wasidremin.gmccpa/.MainActivity --es run ocbm_link \
 adb logcat -d -s NETPROBE
 ```
 
+Since 2026-12-23 only a debuggable build (the sideload debug APK) acts on `--es run`; the Play build ignores it.
 Other `--es run` verbs (`MainActivity.handleRunExtra`): `full` (BT handoff + Wi-Fi endpoint together —
 the real end-to-end sequence, §7.1), `carplay_ui`, `mdns_self`, `carplay_stop`, `ocbm_state`, `ocbm_disconnect`, `ocbm_forget`, `ocbm_stop`,
 `capture_status`, `capture_whole_os`, `capture_own`, `export_log`, `export_log_raw` (§7.2).

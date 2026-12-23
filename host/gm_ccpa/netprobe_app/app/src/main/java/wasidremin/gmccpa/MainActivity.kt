@@ -901,7 +901,11 @@ class MainActivity : Activity() {
             return
         }
         if (handleAttachIntent(i)) return
-        if (i?.getStringExtra("run") != null) handleRunExtra(i) else runAsync { autoStart(manual = false) }
+        val command = i?.getStringExtra("run")
+        if (command != null && takesBenchCommands(applicationInfo.flags)) { handleRunExtra(i); return }
+        // The command's name is the sender's text: not repeated in a log that is uploaded.
+        if (command != null) emit("a bench command was sent to this build — ignored, starting as usual")
+        runAsync { autoStart(manual = false) }
     }
 
     /** State + one-line detail for the launcher screen. The per-packet detail lives in logcat. */
@@ -1509,6 +1513,7 @@ class MainActivity : Activity() {
                     emit("driver_display: ${slot.label} card at ${cl.place(this, slot)}")
                 }
                 if (i.hasExtra("folded")) { wasidremin.gmccpa.nav.MediaCard.benchFolded = i.getBooleanExtra("folded", false); dd.preview() }
+                if (i.hasExtra("turn_alert")) cl.setTurnAlert(this, i.getBooleanExtra("turn_alert", true))
                 if (i.hasExtra("lanes")) cl.setLanes(this, i.getBooleanExtra("lanes", false))
                 if (i.hasExtra("road")) { wasidremin.gmccpa.nav.TurnCard.benchRoad = i.getStringExtra("road"); dd.preview() }
                 if (i.hasExtra("then")) { wasidremin.gmccpa.nav.TurnCard.benchThen = i.getStringExtra("then"); dd.preview() }

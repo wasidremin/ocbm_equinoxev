@@ -110,6 +110,8 @@ start the trial's clock only when a host connects, and count flash at 0.7 of a f
 **enigy/carlink** 4.23 (github.com/enigy/carlink, Unlicense) — starts Siri and navigation speech from a
 small prefill of its own (50 ms). `av/SpeechStart.kt` and `VoiceRouter.SPEECH_START_MS` take the idea;
 the 150 ms start point, the way it is set and the cushion figures are written and measured here.
+The driver display's turn alert (`nav/TurnAlert.kt`, 2026-12-23) takes its idea too, a card that flashes
+before a turn; the timing and the drawing are written here.
 
 **mib2q-carplay-rgi** (github.com/luka-dev/mib2q-carplay-rgi, GPL-3.0) — the field layout of
 Apple's `PASCD` wheel-speed sentence was taken from it as a fact. None of its code is used.

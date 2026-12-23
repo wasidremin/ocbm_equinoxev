@@ -34,6 +34,15 @@ class TurnCardTest {
         assertNull(TurnCard.meters("0.3", null))
     }
 
+    @Test fun aPulseStartsAndEndsOnTheCardsOwnColour() {
+        assertEquals(0f, TurnCard.pulse(0), 0.001f)
+        assertEquals(1f, TurnCard.pulse(TurnCard.PULSE_MS / 2), 0.001f)
+        assertEquals(0f, TurnCard.pulse(TurnCard.PULSE_MS), 0.001f)
+        val card = 0xE8FAFAFC.toInt(); val accent = 0xFF007AFF.toInt()
+        assertEquals(card, TurnCard.toward(card, accent, 0f))
+        assertEquals("the card stays as see-through as it was", 0xE8007AFF.toInt(), TurnCard.toward(card, accent, 1f))
+    }
+
     @Test fun theTurnAfterShowsOnlyWhenNearAndClose() {
         val close = RouteGuidance.Maneuver(index = 3, type = 1, afterRoadName = "Oak Ave", distanceText = "500", distanceUnits = 4)
         val c = TurnCard.content(far(200, close))!!

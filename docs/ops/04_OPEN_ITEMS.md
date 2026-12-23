@@ -162,8 +162,12 @@ own log line counted; the closed ones are listed at the end of this section with
   limited-UI message counted as the driver's input (`ocbm/AdapterSession.kt` `changesTheApp`; the full count is
   in `08_FUTURE_TASKS.md` T41). To see: `phone already playing; Now Playing next`, then
   `now playing by url sent=true 0ms after the look`. A reconnect in mid-drive with music going lands there too.
+- **The turn alert (T38) and the battery readings (T16), built 2026-12-23.** On a route: the turn card
+  pulses in the last seconds before each turn, holds through the braking, and is quiet at a red light; the log has
+  one `turn alert: … m to go at … m/s` a turn. Ask the owner whether it is noticed, and whether it annoys.
+  The readings show in the drive log only, which stays on the car.
 - **The panel that picks its own card (T32) and the car's figures on the connection screen (T44): built
-  2026-12-23, not published.** On the first drive with them: choose Settings ▸ Cluster ▸ Bottom-right panel
+  2026-12-23.** On the first drive with them: choose Settings ▸ Cluster ▸ Bottom-right panel
   holds ▸ Automatic; a route, a call and neither should each bring their card, logged `bottom-right panel: … -> …
   (automatic)`, never while a turn is close. At a start the row under the steps should agree with the car's
   battery and temperature (`waiting screen: battery …`), stay readable beside the Allow dialog, and name last
@@ -229,11 +233,6 @@ own log line counted; the closed ones are listed at the end of this section with
 - **MFi first read returns 40113 instead of 945.** The settle-and-reread mitigation is
   bench-measured (`mfi-i2c-local` `LEN_SETTLE_US`); the cause is unproven
   (`docs/wireless/01_BT_AND_RADIO.md`). Keep mitigation distinct from diagnosis.
-- **Exported `--es run` verbs are ungated.** `MainActivity` is exported (it is the launcher) and
-  `handleRunExtra` acts on any caller's `run` extra, including `ocbm_forget`, `ocbm_stop`,
-  `export_log`, `upload_log` and `usb_announce`. Verified 2026-11-02:
-  `grep -n 'getStringExtra("run")' host/gm_ccpa/netprobe_app/app/src/main/java/wasidremin/gmccpa/MainActivity.kt`
-  → no caller or debuggable check before `handleRunExtra`.
 - **Re-arm dip (~2.3 s):** deferred until btd survives a host change
   (`docs/carplay/02_SESSION_LIFECYCLE.md`). CLEAN bring-up is the present correctness path, not
   evidence that restart latency is closed.
@@ -266,6 +265,9 @@ the car's uploads through 2026-12-20, which cover only some drives). Reopen any 
   audio focus lost 1 to 2 s later, `phone out of range` 27 and 44 s after PARK, and no gear change until
   18:14 after the first. The phone came back into range and connected to a parked car, which refused the
   app the audio focus.
+- *The exported `--es run` commands* (closed 2026-12-23): any app on the head unit could send them, among them
+  `ocbm_forget`. Only a debuggable build acts on them now (`BenchCommands.kt`, `BenchCommandsTest`); the Play build
+  logs that one came and starts as usual.
 - *The Wi-Fi icon (T42)* (5 lines on 2 days) and *the microphone on the top bar (T43)* (no line uploaded).
 - *The driver display's map stays up after the start (2026-12-09).* The one more try after an early cover
   has not been seen to run in an upload.

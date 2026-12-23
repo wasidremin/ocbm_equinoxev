@@ -52,6 +52,11 @@ data class Trip(
     /** Average power into the battery over the stretch the head unit watched, from the level's change. */
     val powerKw: Double? = null,
     val limitPct: Double? = null,
+    /**
+     * The pack's capacity as the car reported it at the end, a live estimate that moves with the
+     * temperature. On both kinds of record beside [tempC] since 2026-12-23 (T16, battery health); before that
+     * a charge had the capacity and a drive the temperature, and neither could be read against the other.
+     */
     val capWh: Double? = null,
     /** EV_CHARGE_STATE the charge ended in: 2 when the car reported it complete, i.e. it reached the limit. */
     val endState: Int? = null,
@@ -71,12 +76,13 @@ data class Trip(
             .put("t0", t0).put("t1", t1).put("tz", tzMin).put("b0", r(b0)).put("b1", r(b1))
         fun opt(key: String, v: Double?, digits: Int = 1) { if (v != null && v.isFinite()) o.put(key, r(v, digits)) }
         opt("la0", lat0, 6); opt("lo0", lon0, 6); opt("la1", lat1, 6); opt("lo1", lon1, 6)
+        opt("tc", tempC, 2); opt("cap", capWh, 0)
         if (kind == Kind.DRIVE) {
             o.put("m", r(distM)).put("dis", r(disWh)).put("reg", r(regWh)).put("mv", r(movingS))
                 .put("sw", r(standWh)).put("wm", r(warmM)).put("ww", r(warmWh)).put("vx", r(vmaxMps, 2))
-            opt("tc", tempC, 2); opt("r0", range0M, 0); opt("r1", range1M, 0); opt("up", upM); opt("dn", downM)
+            opt("r0", range0M, 0); opt("r1", range1M, 0); opt("up", upM); opt("dn", downM)
         } else {
-            opt("kw", powerKw, 2); opt("lim", limitPct); opt("cap", capWh, 0)
+            opt("kw", powerKw, 2); opt("lim", limitPct)
             if (endState != null) o.put("cs", endState)
             if (gap) o.put("gap", true)
         }
@@ -130,20 +136,21 @@ class TripRecorder(
         var standWh: Double = 0.0, var b1: Double = Double.NaN, var range1: Double? = null,
         var tempSum: Double = 0.0, var tempN: Int = 0, var vmax: Double = 0.0,
         var lat1: Double? = null, var lon1: Double? = null, var up: Double = 0.0, var down: Double = 0.0,
-        var alt: Boolean = false, var warmM: Double = 0.0, var warmWh: Double = 0.0,
+        var alt: Boolean = false, var warmM: Double = 0.0, var warmWh: Double = 0.0, var cap1: Double? = null,
     ) {
-        fun copy() = Acc(dist, moving, dis, reg, standWh, b1, range1, tempSum, tempN, vmax, lat1, lon1, up, down, alt, warmM, warmWh)
+        fun copy() = Acc(dist, moving, dis, reg, standWh, b1, range1, tempSum, tempN, vmax, lat1, lon1, up, down, alt, warmM, warmWh, cap1)
         fun toJson(): JSONObject = JSONObject().put("dist", dist).put("moving", moving).put("dis", dis).put("reg", reg)
             .put("standWh", standWh).putOpt("b1", b1.takeIf { it.isFinite() }).putOpt("range1", range1)
             .put("tempSum", tempSum).put("tempN", tempN).put("vmax", vmax).putOpt("lat1", lat1).putOpt("lon1", lon1)
             .put("up", up).put("down", down).put("alt", alt).put("warmM", warmM).put("warmWh", warmWh)
+            .putOpt("cap1", cap1)
         companion object {
             fun from(o: JSONObject) = Acc(
                 o.optDouble("dist", 0.0), o.optDouble("moving", 0.0), o.optDouble("dis", 0.0), o.optDouble("reg", 0.0),
                 o.optDouble("standWh", 0.0), o.optDouble("b1", Double.NaN), num(o, "range1"),
                 o.optDouble("tempSum", 0.0), o.optInt("tempN", 0), o.optDouble("vmax", 0.0), num(o, "lat1"), num(o, "lon1"),
                 o.optDouble("up", 0.0), o.optDouble("down", 0.0), o.optBoolean("alt", false),
-                o.optDouble("warmM", 0.0), o.optDouble("warmWh", 0.0),
+                o.optDouble("warmM", 0.0), o.optDouble("warmWh", 0.0), num(o, "cap1"),
             )
         }
     }
@@ -174,6 +181,8 @@ class TripRecorder(
         /** The car said it was charging at some point, which is what tells a charge from a resting battery's drift. */
         var charging = false
         var endState: Int? = null
+        /** Outside at the last rise, where the charge's capacity reading belongs. */
+        var tempC: Double? = null
     }
 
     /** A rise across a sleep too small to be believed on its own: the start of a charge if one follows. */
@@ -254,6 +263,7 @@ class TripRecorder(
             if (moving) {
                 d.last = t
                 d.live.b1 = b
+                d.live.cap1 = capWh
                 d.done = d.live.copy()
             }
         }
@@ -291,7 +301,7 @@ class TripRecorder(
                 // if the car says it is charging, or as the head of a charge that starts right after.
                 if (added >= SURE_CHARGE_WH || chargeState == CHARGING || chargeState == CHARGE_COMPLETE) {
                     emit(Trip(Trip.Kind.CHARGE, prevT, t, tzMin(t), prev, wh, lat0 = freshFix(t)?.first, lon0 = freshFix(t)?.second,
-                        limitPct = limitPct, capWh = capWh, endState = chargeState, gap = true))
+                        tempC = tempC, limitPct = limitPct, capWh = capWh, endState = chargeState, gap = true))
                 } else {
                     rise = Rise(t, prev)
                 }
@@ -306,6 +316,7 @@ class TripRecorder(
                 }
                 c.t1 = t
                 c.b1 = wh
+                c.tempC = tempC
             }
         }
     }
@@ -351,7 +362,7 @@ class TripRecorder(
             distM = a.dist, disWh = a.dis, regWh = a.reg, tempC = if (a.tempN > 0) a.tempSum / a.tempN else null,
             range0M = d.range0, range1M = a.range1, movingS = a.moving, standWh = a.standWh,
             warmM = a.warmM, warmWh = a.warmWh, vmaxMps = a.vmax,
-            upM = a.up.takeIf { a.alt }, downM = a.down.takeIf { a.alt }, open = open,
+            upM = a.up.takeIf { a.alt }, downM = a.down.takeIf { a.alt }, capWh = a.cap1, open = open,
         )
     }
 
@@ -374,7 +385,7 @@ class TripRecorder(
         val hours = (c.t1 - c.t0) / 3_600_000.0
         emit(Trip(Trip.Kind.CHARGE, c.t0, c.t1, tzMin(c.t1), c.b0, c.b1, lat0 = c.lat, lon0 = c.lon,
             powerKw = if (c.t1 - c.t0 >= MIN_POWER_SPAN_MS) (c.b1 - c.seenB0) / hours / 1000.0 else null,
-            limitPct = limitPct, capWh = capWh, endState = c.endState ?: chargeState))
+            tempC = c.tempC, limitPct = limitPct, capWh = capWh, endState = c.endState ?: chargeState))
     }
 
     /** The drive in progress as it would be recorded if it ended now, or null. */
@@ -400,7 +411,7 @@ class TripRecorder(
         }
         charge?.let { c ->
             o.put("charge", JSONObject().put("t0", c.t0).put("b0", c.b0).put("sb0", c.seenB0).put("t1", c.t1).put("b1", c.b1)
-                .put("chg", c.charging).putOpt("lat", c.lat).putOpt("lon", c.lon).putOpt("es", c.endState))
+                .put("chg", c.charging).putOpt("lat", c.lat).putOpt("lon", c.lon).putOpt("es", c.endState).putOpt("tc", c.tempC))
         }
         rise?.let { o.put("rise", JSONObject().put("t", it.t).put("b0", it.b0)) }
         if (tail.isNotEmpty()) o.put("tail", RollingEfficiency.pack(tail))
@@ -437,6 +448,7 @@ class TripRecorder(
                 c.t1 = j.optLong("t1", c.t0); c.b1 = j.optDouble("b1", c.seenB0)
                 c.charging = j.optBoolean("chg", false); c.lat = num(j, "lat"); c.lon = num(j, "lon")
                 c.endState = if (j.has("es")) j.optInt("es") else null
+                c.tempC = num(j, "tc")
             }
         }
         o.optJSONObject("rise")?.let { j -> rise = Rise(j.optLong("t"), j.optDouble("b0")) }

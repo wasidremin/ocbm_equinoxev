@@ -38,6 +38,8 @@ object TurnCard {
         val near: Boolean = false,
         /** How much of the last [NEAR_M] is covered, 0..1; null when the phone sent no metres. */
         val approach: Float? = null,
+        /** The turn is seconds away: the card pulses ([TurnAlert]). */
+        val alert: Boolean = false,
         val thenIcon: String? = null,
         val thenRoad: String? = null,
         val lanes: List<RouteGuidance.Lane>? = null,
@@ -56,6 +58,27 @@ object TurnCard {
     /** The turn after shows when it follows within this many metres (a quarter mile). */
     const val THEN_M = 400L
     const val MAX_LANES = 8
+    /** One pulse, card to accent and back. */
+    const val PULSE_MS = 1_000L
+    /** How far toward the accent it goes: seen from the corner of the eye, with the figures still readable. */
+    private const val PULSE_DEPTH = 0.45f
+
+    /** Pure: how far into the accent the card is, 0..1, [sinceMs] after the alert began. Starts and ends each pulse at 0. */
+    fun pulse(sinceMs: Long): Float =
+        (0.5 - 0.5 * kotlin.math.cos(2.0 * Math.PI * (sinceMs.coerceAtLeast(0) % PULSE_MS) / PULSE_MS)).toFloat()
+
+    /** Pure: [from] moved the share [k] of the way to [to], keeping [from]'s own transparency. */
+    fun toward(from: Int, to: Int, k: Float): Int {
+        fun ch(shift: Int): Int {
+            val a = (from ushr shift) and 0xFF
+            return (a + (((to ushr shift) and 0xFF) - a) * k.coerceIn(0f, 1f)).toInt() shl shift
+        }
+        return (from and (0xFF shl 24)) or ch(16) or ch(8) or ch(0)
+    }
+
+    /** How far the next turn is: the phone's metres, else its display figure; null when it gave neither. */
+    fun left(s: RouteGuidance.Snapshot): Long? =
+        s.distanceToManeuverM?.takeIf { it >= 0 } ?: meters(s.distanceToManeuverText, s.distanceToManeuverUnits)
 
     /** The card for [s], or null when there is no turn to show. [lanes] is the Settings switch. */
     fun content(s: RouteGuidance.Snapshot, lanes: Boolean = false, locale: Locale = Locale.getDefault()): Content? {
@@ -63,7 +86,7 @@ object TurnCard {
         val cur = s.current ?: return null
         val distance = distance(s.distanceToManeuverText, s.distanceToManeuverUnits, s.distanceToManeuverM, locale)
             ?: distance(cur.distanceText, cur.distanceUnits, null, locale)
-        val left = s.distanceToManeuverM?.takeIf { it >= 0 } ?: meters(s.distanceToManeuverText, s.distanceToManeuverUnits)
+        val left = left(s)
         val near = left != null && left <= NEAR_M
         val exit = exitNumber(cur.exitInfo)
         val road = (cur.afterRoadName ?: cur.description)?.trim()?.takeIf {
@@ -198,6 +221,11 @@ object TurnCard {
         /** 0 the pill, 1 the full card; eased toward [Content.near]. */
         private var grown = 0f
         private var lastFrame = 0L
+        private val turnAlert = TurnAlert()
+        /** When the pulse began, and how strongly it shows: eased, so it neither starts nor stops with a jump. */
+        private var alertSince = 0L
+        private var alertLevel = 0f
+        private var lastPulse = 0L
         private var lanesLogged: List<RouteGuidance.Lane>? = null
         /** The battery on arrival ([DriveCard.arrival]) as last drawn. */
         private var shownArrival: DriveCard.Arrival? = null
@@ -219,8 +247,14 @@ object TurnCard {
             if (s === lastSnapshot && !preview && shown == null && night == CarNight.night) return
             lastSnapshot = s
             val on = DriverDisplay.turnCard && !ClusterContent.applesCardShowing
-            val live = if (on) content(s, ClusterLayout.lanes) else null
-            val next = live ?: if (preview && on) sample(ClusterLayout.lanes) else null
+            val speed = wasidremin.gmccpa.telemetry.DriveLive.fresh(System.currentTimeMillis())?.speedMps
+            val live = (if (on) content(s, ClusterLayout.lanes) else null)?.let {
+                // "Continue straight" asks nothing of the driver.
+                val ask = ClusterLayout.turnAlert && it.icon != "nav_straight"
+                it.copy(alert = turnAlert.look(s.current.takeIf { ask }, left(s), speed))
+            }
+            val next = live ?: if (preview && on) sample(ClusterLayout.lanes)
+                .copy(alert = ClusterLayout.turnAlertSampleUntil > SystemClock.elapsedRealtime()) else null
             val arr = when {
                 // A docked drive card carries the arrival figure itself.
                 next == null || !ClusterLayout.drive || ClusterLayout.docked == ClusterLayout.Slot.DRIVE -> null
@@ -230,6 +264,9 @@ object TurnCard {
             if (next != shown || arr != shownArrival || night != CarNight.night) {
                 shownArrival = arr
                 if (shown == null) grown = if (next?.near == true) 1f else 0f
+                if (next?.alert == true && alertLevel == 0f) alertSince = SystemClock.uptimeMillis()
+                if (live != null && turnAlert.began) wasidremin.gmccpa.ProbeLog.sub("cluster").i(
+                    "turn alert: ${left(s)} m to go at ${speed?.let { "%.1f".format(Locale.US, it) } ?: "-"} m/s")
                 shown = next; night = CarNight.night; invalidate()
             }
             logLanes(s)
@@ -265,6 +302,17 @@ object TurnCard {
         private fun ellipsized(text: String, paint: TextPaint, width: Float): String =
             TextUtils.ellipsize(text, paint, maxOf(0f, width), TextUtils.TruncateAt.END).toString()
 
+        /** The card's ground for this frame: [card], pulsing toward [accent] while the turn is seconds away. */
+        private fun ground(card: Int, accent: Int, alert: Boolean): Int {
+            val now = SystemClock.uptimeMillis()
+            val step = (now - lastPulse).coerceIn(0, 50) / 250f
+            lastPulse = now
+            alertLevel = if (alert) minOf(1f, alertLevel + step) else maxOf(0f, alertLevel - step)
+            if (alertLevel == 0f && !alert) return card
+            postInvalidateOnAnimation()
+            return toward(card, accent, PULSE_DEPTH * alertLevel * pulse(now - alertSince))
+        }
+
         override fun onDraw(canvas: Canvas) {
             val c = shown ?: return
             if (width == 0 || height == 0) return
@@ -286,7 +334,7 @@ object TurnCard {
 
             val full = t > 0.5f
             val pad = h * 0.14f
-            fill.color = pal.card
+            fill.color = ground(pal.card, pal.accent, c.alert)
             if (full) {
                 val ch = h * (0.52f + 0.48f * t)
                 r.set(b.left, b.top, b.left + b.width, b.top + ch)
@@ -364,7 +412,7 @@ object TurnCard {
             val pal = ClusterLayout.GAUGE
             val h = b.height
             val x0 = b.left; val y0 = b.top
-            CardParts.dockPanel(canvas, b, width.toFloat(), height.toFloat())
+            CardParts.dockPanel(canvas, b, width.toFloat(), height.toFloat(), ground(pal.card, pal.accent, c.alert))
 
             val pad = h * 0.14f
             val iconSize = h * 0.50f

@@ -22,6 +22,7 @@ object ClusterLayout {
     private const val KEY_MEDIA = "media_card"
     private const val KEY_CALL = "call_card"
     private const val KEY_LANES = "lane_guidance"
+    private const val KEY_TURN_ALERT = "turn_alert"
     private const val KEY_OLD_TURN_AREA = "turn_card_area"
     /** Before 2026-11-14: whether the turn card was docked. Read once, as the default for [KEY_DOCK_BY]. */
     private const val KEY_DOCK = "turn_dock"
@@ -179,6 +180,12 @@ object ClusterLayout {
      */
     @Volatile var lanes = false
         private set
+    /** This app's turn card pulses in the last seconds before a turn ([TurnAlert]). On by default. */
+    @Volatile var turnAlert = true
+        private set
+    /** Switched on in Settings: the sample card pulses until then, to show what it does. */
+    @Volatile var turnAlertSampleUntil = 0L
+        private set
     /** What Settings stored for the panel, by [ClusterContent.Turn]'s ordinal. */
     private val dockStored = arrayOfNulls<String>(ClusterContent.Turn.values().size)
     @Volatile private var oldDock = false
@@ -270,6 +277,7 @@ object ClusterLayout {
         media = p.getBoolean(KEY_MEDIA, true)
         call = p.getBoolean(KEY_CALL, true)
         lanes = p.getBoolean(KEY_LANES, false)
+        turnAlert = p.getBoolean(KEY_TURN_ALERT, true)
         oldDock = p.getBoolean(KEY_DOCK, false)
         for (t in ClusterContent.Turn.values()) dockStored[t.ordinal] = p.getString(KEY_DOCK_BY + t.key, null)
         drive = p.getBoolean(KEY_DRIVE, true)
@@ -322,6 +330,13 @@ object ClusterLayout {
     fun setCall(ctx: Context, on: Boolean) {
         save(ctx, KEY_CALL, on); call = on
         log.i("call status on the driver display ${if (on) "ON" else "off"} (Settings)")
+    }
+
+    fun setTurnAlert(ctx: Context, on: Boolean) {
+        save(ctx, KEY_TURN_ALERT, on); turnAlert = on
+        turnAlertSampleUntil = if (on) android.os.SystemClock.elapsedRealtime() + (TurnAlert.AHEAD_S * 1000).toLong() else 0L
+        log.i("turn alert on the driver display ${if (on) "ON" else "off"} (Settings)")
+        if (on) DriverDisplay.preview() else DriverDisplayActivity.refreshPreview()
     }
 
     fun setLanes(ctx: Context, on: Boolean) {

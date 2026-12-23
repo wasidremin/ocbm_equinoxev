@@ -21,9 +21,9 @@ internal object CardParts {
 
     /**
      * The docked panel behind [b]: it runs off the right and bottom edges of a [w] x [h] window with
-     * the gauges' slanted inner edge ([ClusterLayout.DOCK_SLANT]), in their black.
+     * the gauges' slanted inner edge ([ClusterLayout.DOCK_SLANT]), in their black unless [ground] is given.
      */
-    fun dockPanel(canvas: Canvas, b: ClusterLayout.Box, w: Float, h: Float) {
+    fun dockPanel(canvas: Canvas, b: ClusterLayout.Box, w: Float, h: Float, ground: Int = ClusterLayout.GAUGE.card) {
         val x0 = b.left
         val y0 = b.top
         val rad = b.height * 0.14f
@@ -34,7 +34,7 @@ internal object CardParts {
         path.lineTo(x0 - ClusterLayout.DOCK_SLANT * rad, y0 + rad)
         path.quadTo(x0, y0, x0 + rad, y0)
         path.close()
-        fill.color = ClusterLayout.GAUGE.card
+        fill.color = ground
         canvas.drawPath(path, fill)
     }
 
