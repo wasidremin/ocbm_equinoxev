@@ -1818,7 +1818,7 @@ asked for Now Playing once the phone played. The other 13:
 | Starts | Why | |
 |---|---|---|
 | 5 | The music was already going at the look, and the app's own limited-UI message, sent 10 to 20 ms into the session, counted as the driver's input (`USER_ACTED`, no touch in the log) | Fixed |
-| 5 | The car refused the audio focus for 20 s: one call or Siri, four with CarPlay off the screen | Open (`04_OPEN_ITEMS.md`) |
+| 5 | The car refused the audio focus for 20 s: one call or Siri, four in a parked car the driver had just left | As meant (`04_OPEN_ITEMS.md`, closed 2026-12-23) |
 | 2 | The driver pressed play themselves (2026-12-20 20:54, 2026-12-21 00:37) | As meant |
 | 1 | The driver left the CarPlay screen 2 s after PLAY and the phone never played (2026-12-20 14:25) | As meant |
 

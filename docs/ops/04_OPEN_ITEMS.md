@@ -128,10 +128,11 @@ own log line counted; the closed ones are listed at the end of this section with
   settings screen was destroyed as the adapter was unplugged for a USB hub, and the one opened later
   did not know CarPlay was running behind the car's home screen: it stayed on settings and its Spotify
   tile said "Connect your iPhone" until a Restart Session (detail in `14_LESSONS_LEARNED.md` §15). To
-  see (the owner has seen it return to CarPlay, 2026-12-22; no upload has the lines yet): `settings screen made while a CarPlay session runs — taking it as running`, then `session still
+  see (the owner has seen it return to CarPlay, 2026-12-22): `settings screen made while a CarPlay session runs — taking it as running`, then `session still
   live — restoring the CarPlay screen`. **Still open: why the settings screen was destroyed.** The next
-  one logs `settings screen destroyed — <why>`. Play 282 has run in the car since 2026-12-20; neither line is
-  in the uploads through 2026-12-22, so the case has not come up again.
+  one logs `settings screen destroyed — <why>`. Play 282 has run in the car since 2026-12-20. The
+  second line is in the uploads four times through 2026-12-22 (an ordinary return to CarPlay logs it too), the
+  first not once, so the case itself has not come up again.
 - **Connection state, log hand-off and lyrics with no artist (2026-11-27, Play 274).** In
   the car, off Wi-Fi: Settings ▸ Advanced's data row starts "No connection now", and Upload logs says
   the car has no connection and the logs go by themselves; on arriving home the row turns to "Now on
@@ -161,11 +162,6 @@ own log line counted; the closed ones are listed at the end of this section with
   limited-UI message counted as the driver's input (`ocbm/AdapterSession.kt` `changesTheApp`; the full count is
   in `08_FUTURE_TASKS.md` T41). To see: `phone already playing; Now Playing next`, then
   `now playing by url sent=true 0ms after the look`. A reconnect in mid-drive with music going lands there too.
-- **No music after a connect with CarPlay off the screen (2026-12-20, 4 starts: 17:55, 17:59, 19:38 and
-  19:40 UTC).** The car refused the app the audio focus for the 20 s the autoplay tries
-  (`autoplay: gave up … no focus or HID channel`), and no picture or sound came in any of the four sessions
-  (`vid=0/…`, `aud=0/0/0`). Not known: what held the audio. A fifth, at 16:55, was during
-  a call or Siri, which is right.
 - **Mute from the rail (T41): never tried in the car** (owner, 2026-12-22; no `rail mute sent` in any
   upload). On a call, press the mic capsule and ask the other end whether they hear silence.
 - **The voice button during a waiting call (263, issue #4): not seen.** It answers a ringing call
@@ -259,6 +255,11 @@ the car's uploads through 2026-12-20, which cover only some drives). Reopen any 
 - *Pinch-to-zoom (2026-11-26, Play 273):* works (owner, 2026-12-22, on that day's drive, having seen
   nothing happen before). The upload has four pinches at 23:15 UTC, each with `touch down finger 1` and
   `sent=true`; no earlier upload holds a second finger, so why it did nothing before is not known.
+- *No music after a connect (2026-12-20, 17:55, 17:59, 19:38 and 19:40 UTC): not a fault* (closed 2026-12-23
+  from the same uploads). The driver had parked and walked off: gear PARK at 17:52:01 and 19:37:23, the
+  audio focus lost 1 to 2 s later, `phone out of range` 27 and 44 s after PARK, and no gear change until
+  18:14 after the first. The phone came back into range and connected to a parked car, which refused the
+  app the audio focus.
 - *The Wi-Fi icon (T42)* (5 lines on 2 days) and *the microphone on the top bar (T43)* (no line uploaded).
 - *The driver display's map stays up after the start (2026-12-09).* The one more try after an early cover
   has not been seen to run in an upload.
