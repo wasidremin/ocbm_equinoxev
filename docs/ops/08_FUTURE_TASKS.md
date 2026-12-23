@@ -32,7 +32,7 @@ Adapter firmware installs it (T20); before that, or for the boot path, a bench i
 | T29 Charging card | New 2026-11-14, not started |
 | T30 Weather-aware arrival estimate | New 2026-11-14, not started |
 | T31 Mileage log | New 2026-11-14, not started; also needs the server |
-| T32 Context docking | New 2026-11-14, not started |
+| T32 Context docking | Built 2026-12-23 (Bottom-right panel holds ▸ Automatic: the turn during a route, a call while there is one, else the drive card); unit tests and the emulator, not yet on the car |
 | T33 Remove the Silverado hotspot mode | Done in code 2026-11-26 (about 7,000 lines, the app's native library with them); unit tests; not yet driven. The app's older documents still describe the mode |
 | T36 Loudness by speed | Built 2026-11-26; reworked 2026-12-01 to ten steps that raise the volume (default 3); unit tests and the emulator's drawing, works in the car (owner, 2026-12-22) |
 | T37 Equalizer | Built 2026-11-26 (Screen & Sound ▸ Sound, default Flat); unit tests and the emulator's drawing, works in the car (owner, 2026-12-22) |
@@ -42,6 +42,7 @@ Adapter firmware installs it (T20); before that, or for the boot path, a bench i
 | T41 Calls on the rail; Spotify to Now Playing | Built 2026-12-03 (the call pill removed, the phone button green / red, the mic mutes, initials on the driver display; startup opens Spotify by URL, then Now Playing; Play 277). 2026-12-13: Now Playing reached in 1 of 3 starts in the car, so the wait for the phone is 30 s and one run per session (Play 280); then asked for 1.5 s after PLAY, again once the phone plays, and with music already going; unit tests. The button and the initials work in the car (owner, 2026-12-22); mute not tried. 2026-12-22: Now Playing asked for in 22 of 35 starts since 2026-12-19; the 5 with music already going were stood down by the app's own limited-UI message, fixed, not yet on the car (`04_OPEN_ITEMS.md`) |
 | T42 The Wi-Fi icon on the top bar | Built 2026-12-04 as an iPhone-hotspot link (Play 278), which stayed dark in the car; changed 2026-12-07 to a Wi-Fi icon for any Wi-Fi; unit tests and the emulator, works in the car (owner, 2026-12-22) |
 | T43 The microphone on the top bar | Built 2026-12-09: a green microphone left of the Wi-Fi icon while CarPlay has the car's mic open; unit tests and the emulator's drawing, works in the car (owner, 2026-12-22) |
+| T44 The car's own figures on the connection screen | Built 2026-12-23: battery, range at the owner's own rate, outside temperature, and the last charge or drive; unit tests and the emulator, not yet on the car |
 
 *Needs adapter firmware*
 
@@ -1259,6 +1260,16 @@ and `radio_ap_test.sh` under dash and BusyBox ash, which fail on the old checks.
 adapter, the car. Reaches the car through Settings ▸ Advanced ▸ Adapter firmware in Play 280
 (adapter firmware 94932efc74bf).
 
+**Step 2a in the car (measured 2026-12-23 from the uploads; 47 cold starts since 2026-11-27).** The adapter
+starts paging 1.2 to 1.3 s after its radios are asked for (3.0 s, 31 connects before); its first frame is at
+a median 10.5 s, and from the Allow tap to the picture it is 11.7 s (32 starts since 2026-12-13). The phone is
+joined to the adapter's Wi-Fi (`svc_seen`) at 7.6 s, so everything after that is about 2.9 s. In 17 of those
+32 starts the tap came 10 s or more after the car powered the adapter, time the adapter spent idle. **So 2b is
+next:** connecting the phone in that time would leave an estimated 4 s after the tap; a tap at once gains
+only a second or two. It needs a limit for a car that wakes with nobody in it: on 2026-12-20 the phone
+already joined the parked car at two stops as the owner walked away (`04_OPEN_ITEMS.md`). Waits for the adapter and the phone on the
+server and the owner's go-ahead (away from it, 2026-12-23).
+
 **enigy/ocbm 2.7.0 (2026-11-22, not ported).** Both radios loaded together and earlier in the boot, the
 radio description kept across boots: 13.8 to 16.9 s from power-on to picture on enigy's bench against
 16.2 and 17.4 s. About 4,000 changed lines against a `radio_hal.sh` that has diverged from this one, and
@@ -1384,6 +1395,27 @@ call card while a call is up. Each switch eased, and never while a turn is close
 
 **Done means.** A drive with a route, a call and a stretch with neither shows the right card in the
 panel at each, with no setting touched.
+
+**Built 2026-12-23** (owner, that day, from a list of what to do next). On the days in the car's uploads since
+2026-11-26 a route ran on 6 of 14, so one fixed card is often the wrong one. Cluster ▸ Cards ▸ Bottom-right
+panel holds ▸ **Automatic**, stored per turn card as the others are; no stored choice changes by itself.
+- *The rule* (`nav/PanelAuto.kt`, pure): a call, else a turn on this app's own card, else the drive card,
+  else now playing when the drive card is off. While a turn is inside `TurnCard.NEAR_M` nothing moves, in
+  the panel or on the map; only a turn that has just come up takes the panel at once. With Apple's turn
+  card, or none, a route changes nothing.
+- *A re-route* drops the turn for a moment: a median 9 ms, 1.6 s at the most, 121 of them in the car's logs. So
+  the turn must be gone 2 s (`SETTLE_MS`) before the drive card comes back.
+- *Where the others go:* the turn and now-playing cards sit at their own places on the map. The drive card
+  takes the place of whichever card took the panel (`ClusterLayout.seat`): it is free then, and can be
+  dragged in Settings, where a parked drive card is always the one in the panel.
+- *The change* (`nav/PanelFade.kt`): the cards that move fade out, change places unseen and fade in, 0.42 s,
+  with the panel's black staying up between them. Each card asks before it reads its own state, so a call
+  does not flash in the place it is leaving.
+
+*Verified:* `PanelAutoTest` (8); on the emulator with a made-up route, call and drive (bench:
+`driver_display --es dock auto --es bench_route none|far|near --es bench_call none|ring|active`): drive to turn to
+call and back, held while the turn was close, the fade slowed ten times and looked at half way. *Not yet:*
+the car. The log says `bottom-right panel: Drive -> Turn (automatic)` at each change.
 
 ## T33. Remove the Silverado hotspot mode (raised 2026-11-14)
 
@@ -1868,6 +1900,24 @@ mic open for CarPlay: yes|no`. Bench: `topbar_preview --ez mic true`. *Verified:
 stuck-recorder case, a capture that never opened), the app's 691 tests; the emulator's top bar with the mic
 on and off (the Wi-Fi fan, pin, clock and temperature do not move). *Not yet:* the car, and the real
 capture lighting it (the emulator has no adapter to open the gate).
+
+## T44. The car's own figures on the connection screen (raised 2026-12-22, built 2026-12-23)
+
+**Why.** A start still takes a median 12 s from the Allow tap to the picture (T25), and the startup screen
+showed only the wait. **Done means.** The owner glances at it before a drive and finds it useful, and the
+figures match the car's.
+
+A row under the steps: the battery, how far it goes at the rate this car has used lately
+(`DriveOutlook.range`, the drive card's own figure), the temperature outside, and what last happened to the battery:
+the drive under way on a reconnect, else the last charge ("+37 kWh", 38% → 82%) or the last drive
+(3.4 mi/kWh, 5.3 mi), whichever is newer. A charge under 1 kWh is passed over. A figure the car has not
+reported is left out. `telemetry/ConnectFacts.kt` decides (pure); `MainActivity` looks once a second while the
+settings screen is in front; the CarPlay screen takes the row over until the first frame. The drive log is
+read by `telemetry/DriveLog.kt`, which the drive card now shares. No setting. The log carries the figures once when one
+joins or leaves: `waiting screen: battery …`.
+
+*Verified:* `ConnectFactsTest` (5); the emulator's startup screen with its own car figures and a last drive.
+*Not yet:* the car; a last charge has been seen in the tests only; and whether the Allow dialog covers the row.
 
 ## Left off this plan
 

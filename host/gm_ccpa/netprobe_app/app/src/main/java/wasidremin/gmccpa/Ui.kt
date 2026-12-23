@@ -1133,18 +1133,23 @@ class LauncherUi(private val act: Activity) {
         card = EqCard(act)
         val content = wasidremin.gmccpa.nav.ClusterContent
         val turns = wasidremin.gmccpa.nav.ClusterContent.Turn.values()
-        // What the bottom-right panel can hold, in the picker's order.
+        // What the bottom-right panel can hold, in the picker's order; after them, Automatic.
         val dockable = listOf(null, wasidremin.gmccpa.nav.ClusterLayout.Slot.TURN,
             wasidremin.gmccpa.nav.ClusterLayout.Slot.MEDIA, wasidremin.gmccpa.nav.ClusterLayout.Slot.DRIVE)
-        fun dockText() = (cl.docked?.let { "${it.label} holds the panel" } ?: "Nothing holds the panel") +
-            " in the bottom-right corner, where a card sits in the look of the gauges on the left and stays open. " +
+        fun dockIndex() = if (cl.auto) dockable.size else dockable.indexOf(cl.docked)
+        fun dockText() = (if (cl.auto) {
+            val turns = if (content.turn == wasidremin.gmccpa.nav.ClusterContent.Turn.OURS) "your next turn during a route, " else ""
+            "The bottom-right corner shows ${turns}a call while there is one, and the drive card the rest of the time. " +
+                "It never changes while a turn is close, and the drive card moves to the map when it gives up the corner. "
+        } else (cl.docked?.let { "${it.label} holds the panel" } ?: "Nothing holds the panel") +
+            " in the bottom-right corner, where a card sits in the look of the gauges on the left and stays open. ") +
             "Remembered for each turn card: this is the choice with the turn card ${content.turn.short}. " +
             "Drag the panel's corner above."
         lateinit var turnRow: EqRow
         lateinit var dockRow: EqRow
         lateinit var dockSeg: EqSegmented
         fun dockChanged() {
-            dockSeg.setSelected(dockable.indexOf(cl.docked))
+            dockSeg.setSelected(dockIndex())
             dockRow.setSubtitle(dockText())
             sizeRow.setSubtitle(sizeText())
             editor.invalidate()
@@ -1159,9 +1164,10 @@ class LauncherUi(private val act: Activity) {
             },
         )
         card.addRow(turnRow)
-        dockSeg = EqSegmented(act, listOf("Nothing", "Turn", "Now playing", "Drive"), dockable.indexOf(cl.docked)) { i ->
-            val slot = dockable[i]
-            if (slot == wasidremin.gmccpa.nav.ClusterLayout.Slot.TURN && content.turn != wasidremin.gmccpa.nav.ClusterContent.Turn.OURS) {
+        dockSeg = EqSegmented(act, listOf("Nothing", "Turn", "Now playing", "Drive", "Automatic"), dockIndex()) { i ->
+            val slot = dockable.getOrNull(i)
+            if (i == dockable.size) cl.setDockedAuto(act)
+            else if (slot == wasidremin.gmccpa.nav.ClusterLayout.Slot.TURN && content.turn != wasidremin.gmccpa.nav.ClusterContent.Turn.OURS) {
                 // The panel can hold only a card this app draws.
                 android.widget.Toast.makeText(act, "The turn card can hold the panel only when it is this app's.",
                     android.widget.Toast.LENGTH_SHORT).show()
@@ -2030,6 +2036,11 @@ class LauncherUi(private val act: Activity) {
             val status = introStatus(lastState, lastDetail)
             intro.setStage(StartupAnimationView.stageFor(lastState), status, startupDetail(lastState, lastDetail))
         }
+    }
+
+    /** The car's own figures on the startup screen while it shows (T44). Main thread. */
+    fun refreshFacts() {
+        if (intro.visibility == View.VISIBLE) intro.setFacts(wasidremin.gmccpa.telemetry.ConnectFacts.look(act))
     }
 
     fun noteDisplayReset() = act.runOnUiThread {

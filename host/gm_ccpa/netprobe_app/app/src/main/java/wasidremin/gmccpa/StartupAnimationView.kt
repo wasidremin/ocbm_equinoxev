@@ -14,6 +14,7 @@ import android.graphics.Typeface
 import android.os.SystemClock
 import android.util.AttributeSet
 import android.view.View
+import wasidremin.gmccpa.telemetry.ConnectFacts
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -68,6 +69,8 @@ class StartupAnimationView @JvmOverloads constructor(
     private var phoneName: String? = null
     private var statusOverride: String? = null
     private var detail: String? = null
+    private var facts: List<ConnectFacts.Fact> = emptyList()
+    private var factsAt = 0L
 
     private var shownStatus = ""
     private var previousStatus = ""
@@ -104,6 +107,8 @@ class StartupAnimationView @JvmOverloads constructor(
     private val statusPaint = textPaint("sans-serif", Typeface.NORMAL, 0.02f)
     private val detailPaint = textPaint("sans-serif", Typeface.NORMAL, 0.02f)
     private val labelPaint = textPaint("sans-serif-medium", Typeface.NORMAL, 0.16f)
+    private val factPaint = textPaint("sans-serif-light", Typeface.NORMAL, 0.02f)
+    private val factLabelPaint = textPaint("sans-serif-medium", Typeface.NORMAL, 0.10f)
     private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -149,6 +154,14 @@ class StartupAnimationView @JvmOverloads constructor(
     fun setPhoneName(name: String?) {
         phoneName = name?.trim()?.takeIf { it.isNotEmpty() }
         updateStatusText()
+        invalidate()
+    }
+
+    /** The car's own figures under the steps, while there is a wait to fill ([ConnectFacts]). Empty: none. */
+    fun setFacts(next: List<ConnectFacts.Fact>) {
+        if (next == facts) return
+        if (facts.isEmpty()) factsAt = if (introSkipped) 0L else SystemClock.uptimeMillis()
+        facts = next
         invalidate()
     }
 
@@ -248,6 +261,8 @@ class StartupAnimationView @JvmOverloads constructor(
         statusPaint.textSize = fh * 0.034f
         detailPaint.textSize = fh * 0.024f
         labelPaint.textSize = fh * 0.020f
+        factPaint.textSize = fh * 0.040f
+        factLabelPaint.textSize = fh * 0.020f
         ringPaint.strokeWidth = max(1.5f * density, fh * 0.003f)
         linePaint.strokeWidth = max(1f * density, fh * 0.0022f)
         shaderAccent = 0   // geometry changed: rebuild the shaders on the next frame
@@ -294,6 +309,7 @@ class StartupAnimationView @JvmOverloads constructor(
         if (textAlpha > 0f) {
             drawText(canvas, now, h, textAlpha, accent, animate)
             drawSteps(canvas, now, h, w, textAlpha, accent, animate)
+            drawFacts(canvas, h, w, textAlpha * if (!animate) 1f else ((now - factsAt) / FACTS_FADE_MS).coerceIn(0f, 1f))
         }
 
         if (running && !finished && (animate || finishStart != 0L)) postInvalidateOnAnimation()
@@ -417,6 +433,19 @@ class StartupAnimationView @JvmOverloads constructor(
         }
     }
 
+    /** A row of figures along the bottom, clear of the settings and restart buttons in its corners. */
+    private fun drawFacts(canvas: Canvas, h: Float, w: Float, alpha: Float) {
+        if (facts.isEmpty()) return
+        val gap = min(w * 0.18f, h * 0.44f)
+        val x0 = cx - gap * (facts.size - 1) / 2f
+        factPaint.color = withAlpha(Color.WHITE, (225 * alpha).toInt())
+        factLabelPaint.color = withAlpha(Color.WHITE, (120 * alpha).toInt())
+        facts.forEachIndexed { i, f ->
+            canvas.drawText(f.value, x0 + gap * i, h * 0.900f, factPaint)
+            canvas.drawText(f.label, x0 + gap * i, h * 0.936f, factLabelPaint)
+        }
+    }
+
     // ---- helpers -----------------------------------------------------------------------------
 
     private fun ensureShaders(accent: Int) {
@@ -487,6 +516,7 @@ class StartupAnimationView @JvmOverloads constructor(
         private const val BREATH_MS = 3600L
         private const val STATUS_FADE_MS = 280L
         private const val PULSE_MS = 1400L
+        private const val FACTS_FADE_MS = 500f
 
         private val STEP_LABELS = arrayOf("ADAPTER", "IPHONE", "CARPLAY")
 

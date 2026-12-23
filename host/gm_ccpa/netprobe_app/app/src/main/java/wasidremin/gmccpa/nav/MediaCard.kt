@@ -75,7 +75,7 @@ object MediaCard {
         return picked.joinToString("") { String(Character.toChars(it)) }.uppercase()
     }
 
-    class View(ctx: Context) : android.view.View(ctx) {
+    class View(ctx: Context) : android.view.View(ctx), PanelCard {
         private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
         private val art = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
@@ -105,10 +105,13 @@ object MediaCard {
 
         private val tick = object : Runnable {
             override fun run() {
-                refresh()
+                if (!DriverDisplayActivity.lookPanel(this@View)) refresh()
                 postDelayed(this, 500)
             }
         }
+
+        override val showing: Boolean get() = mode != Mode.HIDDEN || call != null || preview
+        override fun refreshNow() { refresh(); invalidate() }
 
         private fun refresh() {
             val now = SystemClock.elapsedRealtime()

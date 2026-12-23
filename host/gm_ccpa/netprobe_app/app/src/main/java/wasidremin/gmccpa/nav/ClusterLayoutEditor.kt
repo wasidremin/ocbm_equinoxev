@@ -85,6 +85,8 @@ class ClusterLayoutEditor(ctx: Context, private val onPick: (ClusterLayout.Slot)
             text.textSize = minOf(u * 6f, r.height() * 0.4f)
             canvas.drawText(slot.label, r.centerX(), r.centerY() + text.textSize * 0.35f, text)
         }
+        // Left to the app, the panel changes hands with nothing touched here (a call, a route's end).
+        if (ClusterLayout.auto) postInvalidateDelayed(1_000)
     }
 
     override fun onTouchEvent(e: MotionEvent): Boolean {

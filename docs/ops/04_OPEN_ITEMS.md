@@ -162,6 +162,12 @@ own log line counted; the closed ones are listed at the end of this section with
   limited-UI message counted as the driver's input (`ocbm/AdapterSession.kt` `changesTheApp`; the full count is
   in `08_FUTURE_TASKS.md` T41). To see: `phone already playing; Now Playing next`, then
   `now playing by url sent=true 0ms after the look`. A reconnect in mid-drive with music going lands there too.
+- **The panel that picks its own card (T32) and the car's figures on the connection screen (T44): built
+  2026-12-23, not published.** On the first drive with them: choose Settings ▸ Cluster ▸ Bottom-right panel
+  holds ▸ Automatic; a route, a call and neither should each bring their card, logged `bottom-right panel: … -> …
+  (automatic)`, never while a turn is close. At a start the row under the steps should agree with the car's
+  battery and temperature (`waiting screen: battery …`), stay readable beside the Allow dialog, and name last
+  night's charge.
 - **Mute from the rail (T41): never tried in the car** (owner, 2026-12-22; no `rail mute sent` in any
   upload). On a call, press the mic capsule and ask the other end whether they hear silence.
 - **The voice button during a waiting call (263, issue #4): not seen.** It answers a ringing call

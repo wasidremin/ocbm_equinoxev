@@ -185,7 +185,7 @@ object TurnCard {
      * Draws the card at its place ([ClusterLayout.Slot.TURN]). Polls [ClusterNav.route] twice a second
      * and redraws on a new snapshot, a preview, or a change of day and night.
      */
-    class View(ctx: Context) : android.view.View(ctx) {
+    class View(ctx: Context) : android.view.View(ctx), PanelCard {
         private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
         private val bold = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { isFakeBoldText = true }
         private val plain = TextPaint(Paint.ANTI_ALIAS_FLAG)
@@ -202,30 +202,37 @@ object TurnCard {
         /** The battery on arrival ([DriveCard.arrival]) as last drawn. */
         private var shownArrival: DriveCard.Arrival? = null
 
+        override val showing: Boolean get() = shown != null
+
         private val tick = object : Runnable {
             override fun run() {
-                val s = ClusterNav.route.snapshot
-                val preview = DriverDisplay.previewUntil > SystemClock.elapsedRealtime()
-                if (s !== lastSnapshot || preview || shown != null || night != CarNight.night) {
-                    lastSnapshot = s
-                    val on = DriverDisplay.turnCard && !ClusterContent.applesCardShowing
-                    val live = if (on) content(s, ClusterLayout.lanes) else null
-                    val next = live ?: if (preview && on) sample(ClusterLayout.lanes) else null
-                    val arr = when {
-                        // A docked drive card carries the arrival figure itself.
-                        next == null || !ClusterLayout.drive || ClusterLayout.docked == ClusterLayout.Slot.DRIVE -> null
-                        live == null -> DriveCard.sampleArrival(DriveCard.benchFace)
-                        else -> DriveCard.arrival
-                    }
-                    if (next != shown || arr != shownArrival || night != CarNight.night) {
-                        shownArrival = arr
-                        if (shown == null) grown = if (next?.near == true) 1f else 0f
-                        shown = next; night = CarNight.night; invalidate()
-                    }
-                    logLanes(s)
-                }
+                if (!DriverDisplayActivity.lookPanel(this@View)) refresh()
                 postDelayed(this, 500)
             }
+        }
+
+        override fun refreshNow() { refresh(); invalidate() }
+
+        private fun refresh() {
+            val s = ClusterNav.route.snapshot
+            val preview = DriverDisplay.previewUntil > SystemClock.elapsedRealtime()
+            if (s === lastSnapshot && !preview && shown == null && night == CarNight.night) return
+            lastSnapshot = s
+            val on = DriverDisplay.turnCard && !ClusterContent.applesCardShowing
+            val live = if (on) content(s, ClusterLayout.lanes) else null
+            val next = live ?: if (preview && on) sample(ClusterLayout.lanes) else null
+            val arr = when {
+                // A docked drive card carries the arrival figure itself.
+                next == null || !ClusterLayout.drive || ClusterLayout.docked == ClusterLayout.Slot.DRIVE -> null
+                live == null -> DriveCard.sampleArrival(DriveCard.benchFace)
+                else -> DriveCard.arrival
+            }
+            if (next != shown || arr != shownArrival || night != CarNight.night) {
+                shownArrival = arr
+                if (shown == null) grown = if (next?.near == true) 1f else 0f
+                shown = next; night = CarNight.night; invalidate()
+            }
+            logLanes(s)
         }
 
         /**

@@ -1179,6 +1179,7 @@ class CarPlayActivity : Activity() {
         val v = StartupAnimationView(this)
         v.skipIntro()
         v.setPhoneName(DisplayPrefs.lastPhoneName(this))
+        v.setFacts(wasidremin.gmccpa.telemetry.ConnectFacts.shown)
         v.setStage(StartupAnimationView.Stage.CARPLAY)
         v.onFinished = {
             v.removeCallbacks(introLate)

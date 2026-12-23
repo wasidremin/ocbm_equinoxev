@@ -45,6 +45,8 @@ class ClusterSettingsTest {
             assertEquals(ClusterLayout.Slot.DRIVE, ClusterLayout.dockedFor(t, ClusterLayout.Slot.DRIVE.key, oldDock = false))
             assertNull(ClusterLayout.dockedFor(t, "none", oldDock = true))
             assertNull(ClusterLayout.dockedFor(t, "something else", oldDock = true))
+            // Automatic is not a card: the app looks for one, and an older build finds an empty panel.
+            assertNull(ClusterLayout.dockedFor(t, "auto", oldDock = true))
         }
         // The turn card can hold the panel only when it is this app's own.
         assertEquals(ClusterLayout.Slot.TURN, ClusterLayout.dockedFor(turn, ClusterLayout.Slot.TURN.key, oldDock = false))

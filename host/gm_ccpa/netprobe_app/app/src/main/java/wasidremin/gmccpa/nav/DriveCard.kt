@@ -13,13 +13,11 @@ import android.text.TextPaint
 import wasidremin.gmccpa.ProbeLog
 import wasidremin.gmccpa.av.CarNight
 import wasidremin.gmccpa.telemetry.DriveLive
+import wasidremin.gmccpa.telemetry.DriveLog
 import wasidremin.gmccpa.telemetry.DriveOutlook
 import wasidremin.gmccpa.telemetry.LivePower
 import wasidremin.gmccpa.telemetry.RollingEfficiency
-import wasidremin.gmccpa.telemetry.TripStore
-import java.io.File
 import java.util.Locale
-import java.util.concurrent.Executors
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.exp
@@ -282,33 +280,6 @@ object DriveCard {
     // ---------------------------------------------------------------------------------------------
 
     private val log by lazy { ProbeLog.sub("cluster") }
-    private val io by lazy { Executors.newSingleThreadExecutor { r -> Thread(r, "drive-history").apply { isDaemon = true } } }
-    @Volatile private var history: DriveOutlook.History? = null
-    @Volatile private var historyStamp: String? = null
-    private var historyCheckedAt = 0L
-
-    /** The drive log, reloaded off the main thread when the file has grown. */
-    private fun history(ctx: Context): DriveOutlook.History? {
-        val now = SystemClock.elapsedRealtime()
-        if (historyCheckedAt == 0L || now - historyCheckedAt >= HISTORY_CHECK_MS) {
-            historyCheckedAt = now
-            val dir = TripStore.dirUnder(ctx.applicationContext.getExternalFilesDir(null) ?: ctx.applicationContext.filesDir)
-            io.execute {
-                runCatching {
-                    val f = File(dir, "trips.ndjson")
-                    val stamp = "${f.length()}:${f.lastModified()}"
-                    if (stamp != historyStamp) {
-                        val h = DriveOutlook.History(TripStore(dir).load())
-                        history = h
-                        historyStamp = stamp
-                        log.i("drive card: drive log read, ${h.samples.size} drives usable, ${h.index.repeated.size} repeated routes")
-                    }
-                }.onFailure { log.w("drive card: drive log unreadable (${it.javaClass.simpleName})") }
-            }
-        }
-        return history
-    }
-
     private var firstEstimate: Int? = null
     private var loggedEstimate: Int? = null
     private var lastAheadM = 0.0
@@ -327,7 +298,7 @@ object DriveCard {
         val route = ClusterNav.route.snapshot
         routeActive = route.routeActive && route.state != RouteGuidance.ARRIVED
         val ahead = route.distanceRemainingM?.toDouble()?.takeIf { routeActive && it > 0.0 }
-        val h = history(ctx)
+        val h = DriveLog.history(ctx, HISTORY_CHECK_MS)
         val a = live?.let {
             DriveOutlook.outlook(DriveOutlook.Input(it.drive, it.batteryWh, it.capWh, it.tempC, it.speedMps, ahead,
                 route.timeRemainingSec?.toDouble()), h).arrival
@@ -388,7 +359,7 @@ object DriveCard {
 
     private const val HISTORY_CHECK_MS = 60_000L
 
-    class View(ctx: Context) : android.view.View(ctx) {
+    class View(ctx: Context) : android.view.View(ctx), PanelCard {
         private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
         private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
         private val bold = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { isFakeBoldText = true }
@@ -436,10 +407,13 @@ object DriveCard {
 
         private val tick = object : Runnable {
             override fun run() {
-                refresh()
+                if (!DriverDisplayActivity.lookPanel(this@View)) refresh()
                 postDelayed(this, 500)
             }
         }
+
+        override val showing: Boolean get() = mode != Mode.HIDDEN || preview
+        override fun refreshNow() { refresh(); invalidate() }
 
         private fun refresh() {
             val now = SystemClock.elapsedRealtime()

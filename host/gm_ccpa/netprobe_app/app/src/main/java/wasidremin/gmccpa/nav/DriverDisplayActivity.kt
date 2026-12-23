@@ -28,6 +28,7 @@ class DriverDisplayActivity : Activity() {
     private var card: TurnCard.View? = null
     private var media: MediaCard.View? = null
     private var drive: DriveCard.View? = null
+    private var fade: PanelFade? = null
     private var surface: SurfaceView? = null
     private var openedAt = 0L
 
@@ -38,6 +39,9 @@ class DriverDisplayActivity : Activity() {
         @Volatile private var open: WeakReference<DriverDisplayActivity>? = null
 
         fun isOpen(): Boolean = open?.get()?.let { !it.isFinishing && !it.isDestroyed } == true
+
+        /** A card is about to read its state: see to the bottom-right panel first ([PanelFade.look]). */
+        fun lookPanel(card: View): Boolean = (card.context as? DriverDisplayActivity)?.fade?.look(card) == true
 
         /** Settings changed an area: outline it and move the card now, for [DriverDisplay.PREVIEW_MS]. */
         fun refreshPreview() {
@@ -104,9 +108,12 @@ class DriverDisplayActivity : Activity() {
         // The cards last, so the preview's shade does not dim them where they sit outside the
         // directions area.
         outline = Outline(this).also { root.addView(it, FrameLayout.LayoutParams(-1, -1)) }
-        drive = DriveCard.View(this).also { root.addView(it, FrameLayout.LayoutParams(-1, -1)) }
-        media = MediaCard.View(this).also { root.addView(it, FrameLayout.LayoutParams(-1, -1)) }
-        card = TurnCard.View(this).also { root.addView(it, FrameLayout.LayoutParams(-1, -1)) }
+        val d = DriveCard.View(this)
+        val m = MediaCard.View(this)
+        val t = TurnCard.View(this)
+        val f = PanelFade(this, mapOf(ClusterLayout.Slot.DRIVE to d, ClusterLayout.Slot.MEDIA to m, ClusterLayout.Slot.TURN to t))
+        for (view in listOf(f.base, d, m, t)) root.addView(view, FrameLayout.LayoutParams(-1, -1))
+        drive = d; media = m; card = t; fade = f
         setContentView(root)
         DriverDisplay.size?.let { v.holder.setFixedSize(it.width, it.height) }
         v.holder.addCallback(object : SurfaceHolder.Callback {
@@ -175,6 +182,9 @@ class DriverDisplayActivity : Activity() {
     }
 
     override fun onDestroy() {
+        fade?.stop()
+        fade = null
+        if (open?.get() === this) ClusterLayout.forgetPanel()
         outline = null
         card = null
         media = null

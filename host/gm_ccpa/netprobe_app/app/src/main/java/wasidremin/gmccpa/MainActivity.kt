@@ -1494,11 +1494,11 @@ class MainActivity : Activity() {
                     wasidremin.gmccpa.nav.ClusterContent.Turn.values().firstOrNull { it.key == k }
                         ?.let { wasidremin.gmccpa.nav.ClusterContent.setTurn(this, it) }
                 }
-                // `--es dock turn|media|drive|none` (or `--ez dock true|false` for the turn card) first:
+                // `--es dock turn|media|drive|auto|none` (or `--ez dock true|false` for the turn card) first:
                 // a docked card's place below is the panel's, not its free one.
                 if (i.hasExtra("dock")) {
                     val raw = i.getStringExtra("dock")
-                    cl.setDocked(this, when (raw) {
+                    if (raw == "auto") cl.setDockedAuto(this) else cl.setDocked(this, when (raw) {
                         null -> wasidremin.gmccpa.nav.ClusterLayout.Slot.TURN.takeIf { i.getBooleanExtra("dock", false) }
                         else -> wasidremin.gmccpa.nav.ClusterLayout.Slot.values().firstOrNull { it.name.lowercase() == raw }
                     })
@@ -1514,6 +1514,22 @@ class MainActivity : Activity() {
                 if (i.hasExtra("then")) { wasidremin.gmccpa.nav.TurnCard.benchThen = i.getStringExtra("then"); dd.preview() }
                 // `--es drive_face good|worse|first|low|short|noroute`: the drive card's sample; low/short set the turn card's arrival sample and a nearly empty battery line; noroute, the card with no arrival.
                 if (i.hasExtra("drive_face")) { wasidremin.gmccpa.nav.DriveCard.benchFace = i.getStringExtra("drive_face"); dd.preview() }
+                // `--es bench_route none|far|near` and `--es bench_call none|ring|active`: a route's or a call's
+                // records as the phone sends them, for the automatic panel and the folds without a phone.
+                i.getStringExtra("bench_route")?.let { v ->
+                    val nav = wasidremin.gmccpa.nav.ClusterNav
+                    if (v == "none") nav.onRecord("routeGuidance", org.json.JSONObject().put("routeGuidanceState", 0))
+                    else {
+                        val m = if (v == "near") 300 else 5000
+                        nav.onRecord("maneuver", org.json.JSONObject().put("index", 0).put("maneuverType", 2).put("afterManeuverRoadName", "Bench Road"))
+                        nav.onRecord("routeGuidance", org.json.JSONObject().put("routeGuidanceState", 1).put("currentManeuverIndex", 0)
+                            .put("maneuverTotalCount", 1).put("distanceToManeuverM", m).put("distanceRemainingM", m + 4000).put("timeRemainingSec", 600))
+                    }
+                }
+                i.getStringExtra("bench_call")?.let { v ->
+                    wasidremin.gmccpa.av.CarPlayActivity.nowPlaying.onCallState(org.json.JSONObject().put("callUuid", "bench")
+                        .put("status", when (v) { "ring" -> 2; "active" -> 4; else -> 0 }).put("displayName", "Sam Rivera"))
+                }
                 // `--ez night true|false`: the cards' day or night look, until the car next reports its own.
                 if (i.hasExtra("night")) wasidremin.gmccpa.av.CarNight.night = i.getBooleanExtra("night", false)
                 if (i.getBooleanExtra("reopen", false)) dd.reopen(this, "bench long-press")
@@ -1698,15 +1714,26 @@ class MainActivity : Activity() {
         }
     }
 
+    /** T44: the car's own figures on the startup screen, while it is the one in front. */
+    private val factsTick = object : Runnable {
+        override fun run() {
+            if (::ui.isInitialized) ui.refreshFacts()
+            window.decorView.postDelayed(this, 1_000)
+        }
+    }
+
     override fun onPause() {
         super.onPause()
         window.decorView.removeCallbacks(stallTick)
+        window.decorView.removeCallbacks(factsTick)
     }
 
     override fun onResume() {
         super.onResume()
         window.decorView.removeCallbacks(stallTick)
         window.decorView.postDelayed(stallTick, 3_000)
+        window.decorView.removeCallbacks(factsTick)
+        window.decorView.post(factsTick)
         if (::ui.isInitialized) {
             ui.onActivityResume()
             // Back from Files after installing the bridge.

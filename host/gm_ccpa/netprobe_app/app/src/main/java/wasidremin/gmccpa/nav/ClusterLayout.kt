@@ -10,8 +10,9 @@ import wasidremin.gmccpa.ProbeLog
  * Three places, each dragged and sized in Settings: the turn card (with the "then" turn and the lane
  * strip stacked under it), the now-playing card (which a call takes over while it lasts) and the
  * drive card ([DriveCard]: energy now and over the last ten miles). One of the three can instead hold
- * the bottom-right panel ([docked]), in the look of the car's gauges. All are
- * the app's own drawing, so nothing here is declared to CarPlay and every change applies at once.
+ * the bottom-right panel ([docked]), in the look of the car's gauges, chosen in Settings or left to
+ * the app ([PanelAuto]). All are the app's own drawing, so nothing here is declared to CarPlay and
+ * every change applies at once.
  * The driver display takes no touch; the cards only show.
  */
 object ClusterLayout {
@@ -28,6 +29,8 @@ object ClusterLayout {
     /** Which card holds the panel, per turn card in use: `dock_ours`, `dock_apple`, `dock_off`. */
     private const val KEY_DOCK_BY = "dock_"
     private const val DOCK_NONE = "none"
+    /** Stored in place of a card's key: the panel holds what suits the moment ([PanelAuto]). */
+    private const val DOCK_AUTO = "auto"
     private const val KEY_DRIVE = "drive_card"
     private const val KEY_DRIVE_SMOOTHING = "drive_smoothing"
 
@@ -90,6 +93,19 @@ object ClusterLayout {
         return slot?.takeIf { it != Slot.TURN || turn == ClusterContent.Turn.OURS }
     }
 
+    /**
+     * Pure: whose place on the map [slot] uses while [docked] holds the panel. Its own, except that with
+     * the panel left to the app ([auto]) the drive card, which gives the panel up, takes the place of the
+     * card that took it. That place is free by definition, and it is one the driver can set: parked in
+     * Settings the drive card is the one in the panel, so a place of its own could never be dragged.
+     */
+    fun seat(slot: Slot, docked: Slot?, auto: Boolean): Slot =
+        if (auto && slot == Slot.DRIVE && docked != null) docked else slot
+
+    /** Pure: the cards that move when the panel passes from [from] to [to], for the fade ([PanelFade]). */
+    fun moved(from: Slot?, to: Slot?): Set<Slot> =
+        if (from == to) emptySet() else setOfNotNull(from, to, Slot.DRIVE)
+
     /** The drive card while the turn card is docked where it would sit: the turn card's free corner. */
     val DRIVE_DOCKED_DEFAULT = Place(2, 6)
     /** How far the docked panel's left edge leans out per pixel down, measured off the gauges. */
@@ -108,6 +124,10 @@ object ClusterLayout {
 
     fun box(ctx: Context, w: Int, h: Int, slot: Slot): Box = boxAt(w, h, slot, place(ctx, slot))
 
+    /** The panel's place, whichever card holds it. */
+    fun panelBox(ctx: Context, w: Int, h: Int): Box =
+        dockRect(w, h, panelPlace(ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)))
+
     /** Everything [slot] can cover: the card and its stack, or the docked panel out to the edges. */
     fun footprint(ctx: Context, w: Int, h: Int, slot: Slot): Box {
         val b = box(ctx, w, h, slot)
@@ -116,20 +136,27 @@ object ClusterLayout {
 
     fun place(ctx: Context, slot: Slot): Place {
         val prefs = ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        if (slot == docked) {
-            return parse(prefs.getString(KEY_DOCK_PLACE, null), 3)?.let { Place(it[0], it[1], it[2]).clamped() } ?: DOCK_DEFAULT
-        }
+        val inPanel = docked
+        return if (slot == inPanel) panelPlace(prefs) else onMap(prefs, seat(slot, inPanel, auto), inPanel)
+    }
+
+    private fun panelPlace(prefs: android.content.SharedPreferences): Place =
+        parse(prefs.getString(KEY_DOCK_PLACE, null), 3)?.let { Place(it[0], it[1], it[2]).clamped() } ?: DOCK_DEFAULT
+
+    /** [slot]'s own place on the map, as dragged in Settings, else its default. */
+    private fun onMap(prefs: android.content.SharedPreferences, slot: Slot, inPanel: Slot?): Place {
         parse(prefs.getString(slot.key, null), 3)?.let { return Place(it[0], it[1], it[2]).clamped() }
         // Before 2026-11-10 the turn card had an area of four edge margins; its corner is kept.
         if (slot == Slot.TURN) parse(prefs.getString(KEY_OLD_TURN_AREA, null), 4)?.let { return Place(it[0], it[1]).clamped() }
-        if (slot == Slot.DRIVE && dock) return DRIVE_DOCKED_DEFAULT
+        if (slot == Slot.DRIVE && inPanel == Slot.TURN) return DRIVE_DOCKED_DEFAULT
         return slot.default
     }
 
     fun setPlace(ctx: Context, slot: Slot, p: Place?) {
         val e = ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-        val inDock = slot == docked
-        val key = if (inDock) KEY_DOCK_PLACE else slot.key
+        val inPanel = docked
+        val inDock = slot == inPanel
+        val key = if (inDock) KEY_DOCK_PLACE else seat(slot, inPanel, auto).key
         if (p == null) { e.remove(key); if (!inDock) e.remove(KEY_OLD_TURN_AREA) }
         else p.clamped().let { e.putString(key, "${it.x},${it.y},${it.scale}") }
         e.apply()
@@ -161,7 +188,54 @@ object ClusterLayout {
      * for each turn card in use (owner, 2026-11-14): with Apple's turn card on the feed this app's own
      * is hidden, and the panel it would hold can take now playing or the drive card instead.
      */
-    val docked: Slot? get() = ClusterContent.turn.let { dockedFor(it, dockStored[it.ordinal], oldDock) }
+    val docked: Slot? get() = when {
+        !auto -> ClusterContent.turn.let { dockedFor(it, dockStored[it.ordinal], oldDock) }
+        panelKnown -> autoSlot
+        else -> resting()
+    }
+
+    /** The panel is left to the app, with the turn card now in use. */
+    val auto: Boolean get() = dockStored[ClusterContent.turn.ordinal] == DOCK_AUTO
+
+    /** Left to the app: the card in the panel as drawn; null before the map window has looked. */
+    @Volatile private var autoSlot: Slot? = null
+    private var panel = PanelAuto()
+    /** Left to the app: the map window has looked at least once, so a change from here on is a change. */
+    var panelKnown = false
+        private set
+
+    /** What the panel comes back to with no route and no call; what Settings shows with the map window closed. */
+    private fun resting(): Slot? = PanelAuto.want(PanelAuto.State(turn = false, near = false, call = false, drive = drive, media = media))
+
+    /**
+     * Left to the app: what the panel should hold now. Each card's view asks before it draws a change
+     * of its own, so a card never shows for a moment in the place it is about to leave; the map window
+     * fades the change and calls [settle] in the middle. Null when Settings chose the card. Main thread.
+     */
+    fun look(nowMs: Long): Look? {
+        if (!auto) return null
+        val turn = if (ClusterContent.turn == ClusterContent.Turn.OURS) TurnCard.content(ClusterNav.route.snapshot) else null
+        val onCall = call && wasidremin.gmccpa.av.CarPlayActivity.nowPlaying.callCard().phase != wasidremin.gmccpa.av.CallPhase.NONE
+        return Look(panel.look(nowMs, PanelAuto.State(turn != null, turn?.near == true, onCall, drive, media)))
+    }
+
+    /** [slot] is null when no card is on, and the panel is empty. */
+    class Look(val slot: Slot?)
+
+    /** The panel now holds [slot]: the cards draw at their new places from here on. */
+    fun settle(slot: Slot?) {
+        if (panelKnown && slot == autoSlot) return
+        log.i("bottom-right panel: ${if (panelKnown) "${autoSlot?.label ?: "nothing"} -> " else ""}${slot?.label ?: "nothing"} (automatic)")
+        autoSlot = slot
+        panelKnown = true
+    }
+
+    /** The map window closed: the next one starts from what is on then, not from this drive. */
+    fun forgetPanel() {
+        autoSlot = null
+        panelKnown = false
+        panel = PanelAuto()
+    }
 
     /** The turn card is the one docked. */
     val dock: Boolean get() = docked == Slot.TURN
@@ -221,19 +295,27 @@ object ClusterLayout {
     }
 
     /** Put [slot]'s card in the bottom-right panel, or nothing, for the turn card now in use. */
-    fun setDocked(ctx: Context, slot: Slot?) {
+    fun setDocked(ctx: Context, slot: Slot?) = storeDock(ctx, slot?.key ?: DOCK_NONE)
+
+    /** Leave the panel to the app ([PanelAuto]), for the turn card now in use. */
+    fun setDockedAuto(ctx: Context) = storeDock(ctx, DOCK_AUTO)
+
+    private fun storeDock(ctx: Context, value: String) {
         load(ctx)
         val turn = ClusterContent.turn
-        val value = slot?.key ?: DOCK_NONE
         dockStored[turn.ordinal] = value
+        forgetPanel()
         ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_DOCK_BY + turn.key, value).apply()
-        log.i("bottom-right panel holds ${docked?.label ?: "nothing"} with the turn card ${turn.short} (Settings)")
+        log.i("bottom-right panel holds ${panelText()} with the turn card ${turn.short} (Settings)")
         DriverDisplay.preview()
     }
 
+    private fun panelText(): String = if (auto) "what suits the moment" else docked?.label ?: "nothing"
+
     /** The turn card in use changed, and with it what the panel holds. */
     fun onTurnChanged() {
-        log.i("bottom-right panel holds ${docked?.label ?: "nothing"} with the turn card ${ClusterContent.turn.short}")
+        forgetPanel()
+        log.i("bottom-right panel holds ${panelText()} with the turn card ${ClusterContent.turn.short}")
         DriverDisplayActivity.refreshPreview()
     }
 
