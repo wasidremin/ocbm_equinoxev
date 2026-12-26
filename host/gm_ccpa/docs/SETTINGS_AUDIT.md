@@ -265,7 +265,7 @@ stays (serves Capture Current).
 
   | Tab | Sections (builder) |
   |---|---|
-  | CarPlay | Phones · Voice · Apple Maps (EV battery, car GPS) · Visual app launcher (`buildCarPlay`) |
+  | CarPlay | Phones (with Connect as the car starts, 2026-12-26) · Voice · Apple Maps (EV battery, car GPS) · Visual app launcher (`buildCarPlay`) |
   | Screen & Sound | Screen (layout, sidebar, top bar, media pane) · Sound (audio source, Spotify on connect) · Lyrics (`buildScreenSound`) |
   | Cluster | GM cluster (turn-by-turn, album art while Maps) · Driver display (CarPlay map, capture) · directions area · Layout (editor, size) · Cards (turn, dock, lanes, now playing, call, Drive) (`buildCluster`, `driverLayoutCards`) |
   | Troubleshooting | Status · Capture (now with the driver display) · Logs · Call tests (moved from Settings) |
@@ -446,6 +446,15 @@ stays (serves Capture Current).
   `sound/speed_loudness`, `media_pane/side`, `percent`, `shown`, `carplay_screen/mode`, as JSON). The
   settings themselves keep their keys; the profiles are copies taken and restored at a change of phone
   (`PhoneProfiles.kt`). Nothing to carry over: the first phone seen takes the values as they are.
+
+## 2026-12-26 deltas (connecting ahead of the app; T25 step 2b)
+
+- **Connect as the car starts** (CarPlay ▸ Phones, on by default; owner, 2026-12-26: "Let's move forward
+  with faster connect"): `carplay_screen/connect_ahead`. On, every subscribe to an adapter whose
+  `MGMT_INFO` says `"connect_ahead":true` carries `connect_ahead: 180`, and the adapter calls the phone by
+  itself at the next power-on, for at most that many seconds with no app; off, it carries 0 and the adapter
+  forgets. So a change shows at the start after the next connect. An older adapter is sent nothing. New
+  key; nothing carries over.
 
 ## Version high-water
 

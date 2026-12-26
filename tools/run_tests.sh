@@ -53,6 +53,8 @@ run "fw_apply"   env FW_SH="$(command -v busybox >/dev/null && echo 'busybox sh'
 run "lyrics_pack" python3 -I tools/tests/lyrics_pack_test.py
 run "radio_hal"  env sh tools/tests/radio_hal_test.sh
 run "radio_ap"   env sh tools/tests/radio_ap_test.sh
+run "ahead"      env sh tools/tests/connect_ahead_test.sh
+run "contracts"  python3 -m unittest discover -s tools/tests
 
 [ "$fail" -eq 0 ] || { echo "FAILURES"; exit 1; }
 echo "all suites passed"

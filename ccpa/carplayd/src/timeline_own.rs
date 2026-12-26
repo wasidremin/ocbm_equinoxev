@@ -112,8 +112,14 @@ fn print_once() {
     if std::env::var_os(WIRELESS_ENV).is_none() || PRINTED.swap(true, Ordering::Relaxed) {
         return;
     }
-    let marks = std::fs::read_to_string(box_common::timeline::MARKS).unwrap_or_default();
-    let line = box_common::timeline::line(&marks, &OWN.values());
+    use box_common::timeline::{self, MARKS, ORIGIN};
+    let marks = std::fs::read_to_string(MARKS).unwrap_or_default();
+    let marks = timeline::with_origin(&marks, timeline::read_origin(ORIGIN));
+    let own = OWN.values();
+    let mut line = timeline::line(&marks, &own);
+    if let Some(ahead) = timeline::ahead_line(&marks, &own) {
+        line = format!("{line}\n{ahead}");
+    }
     use std::io::Write as _;
     let _ = std::io::stderr().lock().write_all(format!("{line}\n").as_bytes());
 }

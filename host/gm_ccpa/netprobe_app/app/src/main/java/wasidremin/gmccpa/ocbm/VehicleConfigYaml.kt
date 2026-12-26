@@ -626,6 +626,8 @@ object VehicleConfigYaml {
         physicalHeightMm: Int = 0,
         /** The EV identity block from [wasidremin.gmccpa.ev.CarPlayEv.iapConfigYaml]; "" when off. */
         iapConfig: String = "",
+        /** [ConnectAhead.configLine]; "" for an adapter that does not take it. */
+        connectAhead: String = "",
         /** CarPlay's part of the split layout ([wasidremin.gmccpa.pane.SplitPane]); null for full screen. */
         viewArea2: PixelRect? = null,
         /** The session starts split (the pane showing) rather than full screen, when [viewArea2] is set. */
@@ -702,7 +704,7 @@ object VehicleConfigYaml {
         // After the pinned body so a 2400 session still starts with that document. serde matches
         // keys by name, so the block does not have to sit between limitedUIConfig and audio.
         val oemRaw = oemIconYaml(OemIcon.gear(), "Settings")
-        val extra = "wifi_ap: true\nwifi_ssid: $ssid\nwifi_pass: $passphrase\nwifi_channel: ${AdapterWifi.CHANNEL}\n"
+        val extra = "wifi_ap: true\nwifi_ssid: $ssid\nwifi_pass: $passphrase\nwifi_channel: ${AdapterWifi.CHANNEL}\n" + connectAhead
         val oem = if ((doc.length + oemRaw.length + extra.length + iapConfig.length) > 60_000) "" else oemRaw
         return (doc + oem + iapConfig + extra).toByteArray(Charsets.UTF_8)
     }

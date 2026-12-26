@@ -1024,6 +1024,10 @@ const RADIO_OFF_FLAG: &str = "/tmp/radio_off";
 #[cfg(test)]
 const RADIO_OFF_FLAG: &str = "/tmp/ocbmd_selftest_radio_off";
 
+/// The supervisor started the wireless stack before any host was there (T25 step 2b); it removes this
+/// when that stack goes down.
+const CONNECT_AHEAD_FLAG: &str = "/tmp/.connect_ahead";
+
 /// Read a file and trim it, or "" on any error (for the info snapshot's small /sys+/proc reads).
 /// The adapter's half of updating it from the app (T20).
 const FW_SCRIPT: &str = "/script/fw_apply.sh";
@@ -1644,6 +1648,20 @@ fn store_order(path: &str, order: &[String]) -> std::io::Result<bool> {
     std::fs::write(&tmp, &body)?;
     std::fs::rename(&tmp, path)?;
     Ok(true)
+}
+
+/// Pure: whether a phone order that arrives while the adapter is connecting ahead of its host (T25 step
+/// 2b) means the wrong phone was called: the order's first phone has changed (T35's schedule has moved on
+/// since the last drive) and the phone on the line, if there is one yet, is not the new first. The connect
+/// is then begun again. An order that still starts with the same phone changes nothing: whoever answered
+/// did so because that one did not.
+fn ahead_called_the_wrong_phone(was: &[String], now: &[String], on_line: &str) -> bool {
+    now.first().is_some_and(|first| was.first() != Some(first) && !on_line.eq_ignore_ascii_case(first))
+}
+
+/// The phone btd's `status` answer names, or "".
+fn status_peer(resp: &str) -> &str {
+    resp.split("\"address\":\"").nth(1).and_then(|r| r.split('"').next()).unwrap_or("")
 }
 
 /// A `policy` request that sets only the order, so btd keeps its stored `autoConnect`.
@@ -3838,9 +3856,17 @@ impl Daemon {
                     }
                     Some(order) => {
                         eprintln!("[ocbmd] mgmt: phone order from host: {} address(es)", order.len());
+                        let was = policy_order(&read_trim(BT_POLICY_FILE));
                         match wireless_control(&set_order_request(&order)) {
                             Some(resp) => {
                                 let ok = resp.contains("\"ok\":true");
+                                if ok && self.connecting_ahead() {
+                                    let status = wireless_control("{\"cmd\":\"status\"}\n").unwrap_or_default();
+                                    if ahead_called_the_wrong_phone(&was, &order, status_peer(&status)) {
+                                        eprintln!("[ocbmd] mgmt: the phone called ahead is not first any more -> connecting again");
+                                        request_wireless_restart();
+                                    }
+                                }
                                 if !ok {
                                     eprintln!("[ocbmd] mgmt: phone order NOT set — btd answered {resp:?}");
                                 }
@@ -3875,6 +3901,12 @@ impl Daemon {
             p::F_SOM | p::F_EOM,
             &[p::MGMT_ACK, verb, status],
         );
+    }
+
+    /// Whether the adapter is connecting a phone ahead of its host: the supervisor began it at power-on
+    /// and no host has subscribed yet.
+    fn connecting_ahead(&self) -> bool {
+        !self.present && std::path::Path::new(CONNECT_AHEAD_FLAG).exists()
     }
 
     /// Build the CCPA-tab info snapshot as compact JSON. Values here are all controlled (MACs, hex,
@@ -3918,6 +3950,8 @@ impl Daemon {
         // `car_gps` says carplayd takes INPUT_LOCATION (T6) and `nav_url` that it takes CMD_NAV_URL
         // (T23); the app sends neither to a box that does not say so. `video` says it offers the phone's
         // video and carries route A (T34: CH_TUNNEL, INPUT_DATASTREAM, INPUT_TUNNEL, CMD_VIDEO_ALLOWED).
+        // `connect_ahead` says it takes the config's `connect_ahead` (T25 step 2b), and `ahead` that it is
+        // doing so now: the Bluetooth phases the host is about to be told are this start's, not history.
         let devs = ordered_bonds(bonded_macs(), &policy_order(&read_trim(BT_POLICY_FILE)))
             .iter()
             .map(|m| format!("\"{m}\""))
@@ -3929,7 +3963,7 @@ impl Daemon {
              \"rootfs_free_kb\":{rt_free},\"ssp\":{ssp},\"hci_up\":{hci_up},\"wlan_ap\":{ap},\
              \"transport\":\"{transport}\",\"host_present\":{host},\"phone_present\":{phone},\
              \"daemons\":{{\"ocbmd\":{d0},\"iap2d\":{d1},\"airplayd\":{d2},\"carplay_wireless\":{d3}}},\
-             \"host_name\":\"{host_name}\",\"phone_order\":true,\"order_at_start\":true,\"ev_models\":true,\"car_gps\":true,\"nav_url\":true,\"video\":true,\
+             \"host_name\":\"{host_name}\",\"phone_order\":true,\"order_at_start\":true,\"ev_models\":true,\"car_gps\":true,\"nav_url\":true,\"video\":true,\"connect_ahead\":true,\"ahead\":{ahead},\
              \"fw_update\":{fw_update},\"fw\":\"{fw}\",\"fw_pending\":{fw_pending},\"fw_prev\":{fw_prev},\
              {usb_net}\"devices\":[{devs}]}}",
             // Only when the boot script presented the network function this start (T15).
@@ -3944,6 +3978,7 @@ impl Daemon {
             host_name = json_escape(self.host_name.as_deref().unwrap_or("")),
             ap = procs[4],
             host = self.present,
+            ahead = self.connecting_ahead(),
             d0 = procs[0],
             d1 = procs[1],
             d2 = procs[2],
@@ -5779,6 +5814,21 @@ mod tests {
             "MGMT_INFO lists the phones in the order kept"
         );
         let _ = std::fs::remove_file(BT_POLICY_FILE);
+    }
+
+    #[test]
+    fn a_connect_ahead_is_begun_again_only_for_a_new_first_phone_that_is_not_on_the_line() {
+        let list = |s: &[&str]| s.iter().map(|m| m.to_string()).collect::<Vec<_>>();
+        let (a, b) = ("AA:BB:CC:DD:EE:01", "AA:BB:CC:DD:EE:02");
+        let (ab, ba) = (list(&[a, b]), list(&[b, a]));
+        assert!(ahead_called_the_wrong_phone(&ab, &ba, a), "the first phone changed and the old one is on the line");
+        assert!(ahead_called_the_wrong_phone(&ab, &ba, ""), "or is about to be: its page is out");
+        assert!(!ahead_called_the_wrong_phone(&ab, &ba, "aa:bb:cc:dd:ee:02"), "the new first answered already");
+        assert!(!ahead_called_the_wrong_phone(&ab, &ab, b), "the same first, absent: the second is right");
+        assert!(!ahead_called_the_wrong_phone(&ab, &[], a), "no order says nothing");
+        assert_eq!(status_peer(r#"{"ok":true,"active":true,"address":"AA:BB:CC:DD:EE:01","name":""}"#), a);
+        assert_eq!(status_peer(r#"{"ok":true,"active":false,"address":""}"#), "");
+        assert_eq!(status_peer(""), "");
     }
 
     #[test]

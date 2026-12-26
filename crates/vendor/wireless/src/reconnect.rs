@@ -77,16 +77,37 @@ fn interruptible_sleep(secs: u64, shutdown: &AtomicBool) -> bool {
 /// Deliberately NOT used by the no-bonds sleep: a request cannot be served with nothing bonded, so
 /// waking on it there would spin the loop instead of waiting for a bond.
 fn sleep_or_request(secs: u64, shutdown: &AtomicBool, ctrl: &Control) -> bool {
-    for _ in 0..secs {
+    sleep_or(secs, shutdown, || ctrl.has_request())
+}
+
+/// Sleep `secs`, looking five times a second for shutdown (`false`) and for `wake` (`true`, at once).
+fn sleep_or(secs: u64, shutdown: &AtomicBool, mut wake: impl FnMut() -> bool) -> bool {
+    for _ in 0..secs * 5 {
         if shutdown.load(Ordering::Relaxed) {
             return false;
         }
-        if ctrl.has_request() {
+        if wake() {
             return true;
         }
-        thread::sleep(Duration::from_secs(1));
+        thread::sleep(Duration::from_millis(200));
     }
     !shutdown.load(Ordering::Relaxed)
+}
+
+/// The host app's arrival at a btd that was started ahead of it (T25 step 2b). The driver has only then
+/// sat down, so a phone that was not in range earlier is called again at once, instead of after whatever
+/// is left of a backoff the empty car earned.
+struct Arrival {
+    ahead: bool,
+}
+
+impl Arrival {
+    /// True exactly once: at the first look that finds the host there, if btd started without it.
+    fn look(&mut self, host_away: bool) -> bool {
+        let came = self.ahead && !host_away;
+        self.ahead &= !came;
+        came
+    }
 }
 
 /// One reconnect attempt against `peer`: SDP-query → RFCOMM-connect → hand to the iAP2 driver.
@@ -307,9 +328,35 @@ fn attempt(
         log("session already active — standing down (dropping outbound connect)");
         return Attempt::Failed;
     };
-    bt_driver::run(sock, name, shutdown);
+    let mut sock = sock;
+    while bt_driver::run(sock, name, shutdown) == bt_driver::Ended::AskAgain {
+        // The same phone, on the channel it gave and over the link it is on: no page, no SDP. The slot stays
+        // claimed meanwhile, and nobody else is called for it.
+        sock = match reopen(|| crate::rfcomm_connect(peer, channel, CONNECT_TIMEOUT_SECS)) {
+            Ok(s) => s,
+            Err(e) => {
+                log(&format!("RFCOMM connect to channel {channel} failed: {e}"));
+                return failure(&e);
+            }
+        };
+        log("RFCOMM open again -- iAP2 from the start");
+    }
     log("reconnect session ended");
     Attempt::Ran
+}
+
+/// Open a channel that was closed a moment ago: the kernel answers `EBUSY` while the old one is still on its
+/// way down, so that is waited out, up to 2 s.
+fn reopen<T>(mut open: impl FnMut() -> std::io::Result<T>) -> std::io::Result<T> {
+    let start = Instant::now();
+    loop {
+        match open() {
+            Err(e) if e.raw_os_error() == Some(libc::EBUSY) && start.elapsed() < Duration::from_secs(2) => {
+                thread::sleep(Duration::from_millis(50));
+            }
+            r => return r,
+        }
+    }
 }
 
 /// The reconnect loop. Spawns nothing. Whenever no session is live, re-reads the bond list and tries
@@ -342,6 +389,10 @@ pub fn run(
     // `None` = nothing logged yet; `Some(true)` = had bonds; `Some(false)` = idle.
     let mut last_state: Option<bool> = None;
     let mut last_manual_log = false;
+    let mut arrival = Arrival { ahead: box_common::flags::host_away() };
+    if arrival.ahead {
+        log("started ahead of the host app");
+    }
     while !shutdown.load(Ordering::Relaxed) {
         // A session on either path since the last look, including one the phone started and ended inside a
         // backoff sleep, where `session_active` below never sees it: that phone knows the adapter.
@@ -354,6 +405,7 @@ pub fn run(
         // only — the authoritative claim is the compare_exchange in attempt().
         if session_active.load(Ordering::Relaxed) {
             streak.session();
+            arrival.look(box_common::flags::host_away()); // a phone is on the line: nobody to call for it
             if !interruptible_sleep(BACKOFF_START_SECS, shutdown) {
                 break;
             }
@@ -463,8 +515,18 @@ pub fn run(
         if quick {
             log(&format!("first page round failed -- one quick retry in {FIRST_RETRY_SECS}s"));
         }
-        if !sleep_or_request(if quick { FIRST_RETRY_SECS } else { backoff }, shutdown, ctrl) {
+        let mut came = false;
+        let wait = if quick { FIRST_RETRY_SECS } else { backoff };
+        if !sleep_or(wait, shutdown, || {
+            came |= arrival.ahead && arrival.look(box_common::flags::host_away());
+            came || ctrl.has_request()
+        }) {
             break;
+        }
+        if came {
+            log("the host app is here -- calling again now");
+            backoff = BACKOFF_START_SECS;
+            continue;
         }
         if rejected {
             // The hold-off is over: drop the flag so the next attempt is judged on its own.
@@ -478,7 +540,8 @@ pub fn run(
 
 #[cfg(test)]
 mod tests {
-    use super::{failure, walk, Attempt, ResetStreak, Walk};
+    use super::{failure, reopen, sleep_or, walk, Arrival, Attempt, ResetStreak, Walk};
+    use std::sync::atomic::AtomicBool;
     use std::time::{Duration, Instant};
 
     const SCOTT: [u8; 6] = [1, 0, 0, 0, 0, 0];
@@ -524,6 +587,34 @@ mod tests {
         assert_eq!(paged, vec![SCOTT, SCOTT, YODA], "only once: then the next phone");
         assert_eq!(outcomes, vec![(SCOTT, Attempt::Reset), (YODA, Attempt::Ran)]);
         assert!(walked.ran);
+    }
+
+    #[test]
+    fn the_hosts_arrival_is_told_once_and_only_to_a_btd_that_started_without_it() {
+        let mut ahead = Arrival { ahead: true };
+        assert_eq!([true, true, false, false, true, false].map(|away| ahead.look(away)), [false, false, true, false, false, false]);
+        let mut usual = Arrival { ahead: false };
+        assert!(![false, true, false].map(|away| usual.look(away)).contains(&true));
+    }
+
+    #[test]
+    fn a_channel_still_closing_is_waited_out_and_any_other_failure_is_not() {
+        let mut tries = 0;
+        let busy = || std::io::Error::from_raw_os_error(libc::EBUSY);
+        assert_eq!(reopen(|| { tries += 1; if tries < 3 { Err(busy()) } else { Ok(7) } }).unwrap(), 7);
+        tries = 0;
+        let gone = reopen(|| -> std::io::Result<()> { tries += 1; Err(std::io::ErrorKind::ConnectionReset.into()) });
+        assert_eq!((gone.unwrap_err().kind(), tries), (std::io::ErrorKind::ConnectionReset, 1));
+    }
+
+    #[test]
+    fn a_backoff_ends_at_once_when_woken_or_shut_down() {
+        let run = AtomicBool::new(false);
+        let start = Instant::now();
+        let mut looks = 0;
+        assert!(sleep_or(60, &run, || { looks += 1; looks == 2 }));
+        assert!(!sleep_or(60, &AtomicBool::new(true), || false));
+        assert!(start.elapsed() < Duration::from_secs(5), "woken at the second look, not after the 60 s");
     }
 
     /// Three rounds of answered-and-reset say the bond is lost, once per streak.

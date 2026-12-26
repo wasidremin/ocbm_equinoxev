@@ -13,6 +13,20 @@ pub const PROJECTION_OWNER: &str = "/tmp/projection_owner";
 /// Legacy CarPlay-only ownership flag still written by the wireless arm (av.rs). Read for back-compat.
 pub const CARPLAY_TRANSPORT: &str = "/tmp/carplay_transport";
 
+/// ocbmd's host-presence flag: `1` while a host app is subscribed, `0` otherwise.
+pub const HOST_PRESENT: &str = "/tmp/host_present";
+
+/// Pure: whether the flag says no host app is there, so a connect made now runs ahead of it (T25 step
+/// 2b). Only a definite `0`: an absent or half-read flag (a bench run without ocbmd) holds nothing back.
+fn says_away(flag: Option<&str>) -> bool {
+    flag.map(str::trim) == Some("0")
+}
+
+/// [`says_away`] of the flag as it stands.
+pub fn host_away() -> bool {
+    says_away(fs::read_to_string(HOST_PRESENT).ok().as_deref())
+}
+
 /// Who owns the single phone-facing controller / projection session right now.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ProjectionOwner {
@@ -71,6 +85,14 @@ pub fn owner() -> ProjectionOwner {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn only_a_definite_zero_says_the_host_is_away() {
+        assert!(says_away(Some("0")) && says_away(Some("0\n")));
+        for flag in [None, Some(""), Some("1"), Some("1\n"), Some("x")] {
+            assert!(!says_away(flag), "{flag:?}");
+        }
+    }
+
     #[test]
     fn owner_roundtrip_and_legacy_compat() {
         assert_eq!(ProjectionOwner::from_str("wireless"), ProjectionOwner::WirelessCp);

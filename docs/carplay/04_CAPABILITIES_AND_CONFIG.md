@@ -206,6 +206,15 @@ The macOS app is the source of truth. It authors an Apple-shape `VehicleConfig` 
 **verbatim** on the OCBM `CT_SUBSCRIBE` frame (the wire already carried `[CT_SUBSCRIBE][yaml bytes]`).
 The box never persists it — the config lives and dies with the session.
 
+**One answer outlives it (2026-12-26, T25 step 2b): `connect_ahead: <seconds>`.** It is about the start the
+adapter will make before any app is there, so the supervisor keeps it on flash (`/etc/ocbm/connect_ahead`:
+`limit=… pairing=… interactive=…`, written only when it changes) with the pairing mode btd is to be started
+with; the access point's settings are those the last session left in `/etc/hostapd.conf`. 0, absent, `wireless:
+false` or `wifi_ap: false` in a pushed config removes the file. It is a top-level key, read by the
+supervisor's `cfg_value` like `wifi_pass`; the app sends it only to a box whose `MGMT_INFO` says
+`"connect_ahead":true` (`ConnectAhead.kt`). What it does: [02_SESSION_LIFECYCLE.md](02_SESSION_LIFECYCLE.md),
+"Connecting ahead of the app".
+
 ```
  macOS app                    ocbmd (box)                         carplayd (box)
  ─────────                    ───────────                         ──────────────

@@ -54,6 +54,15 @@ class StartupContract(unittest.TestCase):
                 self.assertIsNone(re.search(pattern, body), f"the block text matches its own pattern {pattern}")
         self.assertGreater(checked, 0)
 
+    def test_a_restart_hands_the_watchdog_over_before_proc_goes(self):
+        # Bench, 2026-12-26: with the hand-over after `umount -a -r`, pkill had no /proc to find the feeder
+        # in, the new watchdog found the device busy, and two restarts of three hung for 139 s.
+        source = (ROOT / "ccpa/rootfs/script/after_shutdown.sh").read_text()
+        kill, arm = source.index("pkill -9 -x watchdog"), source.index("watchdog -T 5 -t 60 /dev/watchdog && by_watchdog=1")
+        umount, wait = source.index("\n/bin/umount -a -r"), source.index('[ "$by_watchdog" = 1 ] && sleep 8')
+        self.assertTrue(kill < arm < umount < wait)
+        subprocess.run(["sh", "-n", str(ROOT / "ccpa/rootfs/script/after_shutdown.sh")], check=True)
+
     def test_first_reconnect_has_no_settle_sleep(self):
         source = (ROOT / "crates/vendor/wireless/src/reconnect.rs").read_text()
         body = source.split("pub fn run(", 1)[1].split("let mut backoff", 1)[0]
@@ -61,7 +70,7 @@ class StartupContract(unittest.TestCase):
         self.assertNotIn("INITIAL_SETTLE", source)
         # The 10 s floor between rounds stays; the one exception is a single 2 s retry after a first
         # round that failed outright (a phone that answered the page and reset the link).
-        self.assertIn("sleep_or_request(if quick { FIRST_RETRY_SECS } else { backoff }, shutdown, ctrl)", source)
+        self.assertIn("let wait = if quick { FIRST_RETRY_SECS } else { backoff };\n        if !sleep_or(wait, shutdown,", source)
         self.assertIn("let quick = first_round && !ran && !rejected;", source)
         self.assertIn("const FIRST_RETRY_SECS: u64 = 2;", source)
 

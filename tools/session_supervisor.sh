@@ -683,6 +683,100 @@ apply_host_wifi_creds() {
   echo "[sup] 0x5703 credentials <- $_ssid_src: ssid='${_s:-stock}' channel='${_c:-stock}' pass=$([ -n "$_p" ] && echo set || echo none)"
 }
 
+# --- Connecting ahead of the app (T25 step 2b, 2026-12-26) --------------------------------------------
+# The car powers this adapter at every start and the app says hello 8 to 50 s later, most of it the USB
+# permission tap (47 cold starts, 2026-11-27 to 12-24: a third within 10 s, 28 within 45 s). Until then
+# nothing was done. Now the phone is called as soon as the boot preload has Bluetooth ready, with the access
+# point coming up beside it, and waits at its Wi-Fi request: btd answers none without an app, and starts the
+# handshake over once the app is there (bt_driver.rs). The phone keeps its sound and its calls meanwhile.
+# The app decides (docs/carplay/04_CAPABILITIES_AND_CONFIG.md): its config's `connect_ahead: <seconds>` is
+# how long after power-on a phone may be held with no app, 0 or absent never. Kept on flash with what
+# btd must be started with, for the next start. Past the limit Bluetooth goes down again: a car also wakes
+# with nobody in it. Once per boot. A phone let go often answers no page for one to four minutes (bench,
+# 2026-12-26), so the limit has to outlast the slow starts, not split them.
+AHEAD_FILE=${AHEAD_FILE:-/etc/ocbm/connect_ahead}
+AHEAD_ON=${AHEAD_ON:-/tmp/.connect_ahead}               # it is running, and no app has come: ocbmd's `ahead`
+AHEAD_TRIED=${AHEAD_TRIED:-/tmp/.connect_ahead_tried}   # this boot's one try is spent, for a respawned supervisor
+BT_READY=${BT_READY:-/tmp/.radio_bt_prewarmed}          # radio_hal.sh: Bluetooth initialised, and quiet
+HOSTAPD_CONF=${HOSTAPD_CONF:-/etc/hostapd.conf}
+WLAN_LOG=${WLAN_LOG:-/tmp/wlan.log}
+ahead=idle               # idle: not tried yet this boot; on: no app yet; done: over, or the app has it
+ahead_at=0               # uptime it began at
+
+# Is a stack up, or just now on its way up? For a moment after a launch pgrep does not see it yet: an app
+# that came within that moment of the start got a second stack beside the first (emulator, 2026-12-26).
+wireless_started() {
+  wireless_running && return 0
+  [ "$ahead" = on ] && [ $(( $(now) - ahead_at )) -le 3 ]
+}
+
+ahead_field() { sed -n "s/.*$1=\([a-z0-9_]*\).*/\1/p" "$AHEAD_FILE" 2>/dev/null; }
+
+# The app's choice from the config in force, kept for the next start. Written only when it changes (flash).
+ahead_keep() {
+  [ -s "$WIRELESS_CFG" ] || return 0
+  _limit=$(cfg_value connect_ahead)
+  case "$_limit" in ''|0|*[!0-9]*) _limit= ;; esac
+  if [ -z "$_limit" ] || ! wireless_enabled || ! wifi_ap_enabled; then
+    [ -e "$AHEAD_FILE" ] && rm -f "$AHEAD_FILE" && echo "[sup] the next start waits for the app (connect_ahead off)"
+    return 0
+  fi
+  _ahead="limit=$_limit pairing=$(pairing_mode) interactive=$(pairing_interactive)"
+  [ "$_ahead" = "$(cat "$AHEAD_FILE" 2>/dev/null)" ] && return 0
+  echo "$_ahead" > "$AHEAD_FILE.new" 2>/dev/null && mv -f "$AHEAD_FILE.new" "$AHEAD_FILE" && sync \
+    && echo "[sup] the next start calls the phone ahead of the app ($_ahead)"
+  return 0
+}
+
+# Does what the phone was called with match the config the app has now pushed? The Wi-Fi is not part of it:
+# the phone has not been told of it yet (ahead_take_over).
+ahead_fits() {
+  [ "$(ahead_field pairing)" = "$(pairing_mode)" ] && [ "$(ahead_field interactive)" = "$(pairing_interactive)" ] \
+    && wifi_ap_enabled
+}
+
+# Does /etc/hostapd.conf already hold the pushed passphrase and channel, and so the access point that was
+# started from it? The name is this box's own in any case (apply_host_wifi_creds).
+wifi_creds_current() {
+  for _k in wifi_pass:wpa_passphrase wifi_channel:channel; do
+    _want=$(cfg_value "${_k%:*}")
+    [ -z "$_want" ] || [ "$_want" = "$(sed -n "s/^${_k#*:}=//p" "$HOSTAPD_CONF" 2>/dev/null | tail -1)" ] || return 1
+  done
+}
+
+# The app is here: the connect begun ahead of it goes on. The access point is started again when the app has
+# another passphrase or channel for it; btd waits for it before it tells the phone.
+ahead_take_over() {
+  ahead=done
+  echo "[sup] the app is here -> it takes over the connect begun ahead of it"
+  if ! wifi_creds_current; then
+    apply_host_wifi_creds
+    setsid sh -c 'sh /script/radio_hal.sh wifi_ap_off; sh /script/radio_hal.sh wifi_ap_on' </dev/null >"$WLAN_LOG" 2>&1 &
+  fi
+  ahead_keep
+}
+
+# Each tick with no app there.
+ahead_tick() {
+  case "$ahead" in
+    idle)
+      _limit=$(ahead_field limit)
+      if [ -e "$AHEAD_TRIED" ] || [ -z "$_limit" ] || [ "$(now)" -ge "$_limit" ]; then ahead=done; return; fi
+      wired_iphone_on_usb && { ahead=done; return; }   # the cable has it
+      [ -e "$BT_READY" ] || return 0
+      : > "$AHEAD_TRIED"; : > "$AHEAD_ON"
+      ahead=on; ahead_at=$(now)
+      echo "[sup] no app yet -> calling the phone ahead of it, until ${_limit}s after power-on"
+      # As the last session left them: /etc/hostapd.conf still holds the app's passphrase and channel, and
+      # there is no config to apply them from.
+      wireless_launch "$(ahead_field pairing)" "$(ahead_field interactive)" 1 0
+      ;;
+    on)
+      [ "$(now)" -lt "$(ahead_field limit)" ] || wireless_down "no app within $(ahead_field limit)s of power-on"
+      ;;
+  esac
+}
+
 wireless_up() {
   if radio_off; then
     echo "[sup] radios inhibited (CT_RADIO off) — skipping wireless bring-up"
@@ -717,8 +811,16 @@ wireless_up() {
     echo "[sup] re-arm: forcing CLEAN bring-up past the idempotent guard"
     _i=0
     while [ "$_i" -lt 50 ] && wireless_running; do _i=$((_i + 1)); sleep 0.2; done
-  else
-    wireless_running && return   # idempotent guard (checked HERE, before the wrapper exists)
+  elif wireless_started; then   # idempotent guard (checked HERE, before the wrapper exists)
+    if [ "$ahead" = on ]; then
+      if ahead_fits; then
+        ahead_take_over
+      else
+        wireless_down "the app's settings are not the ones the phone was called with"
+        wireless_rebring_at=$(( $(now) + 4 ))
+      fi
+    fi
+    return
   fi
   # Clean slate before a fresh bring-up: reap any orphaned A/V children left by a prior session so the
   # new stack can NEVER latch onto / collide with a stale carplayd (the observed
@@ -740,9 +842,11 @@ wireless_up() {
   else
     echo "[sup] wireless_up: carplayd is wired-owned — leaving it running, skipping the pre-bringup reap"
   fi
+  ahead=done   # an app came first, or came back
   mode=$(pairing_mode)
   if wifi_ap_enabled; then ap=1; else ap=0; fi
   apply_host_wifi_creds
+  ahead_keep
   # In the bridge role the HEAD-UNIT APP is the AirPlay endpoint, so the box must not spawn one.
   # av.rs resolves both daemons through these env vars (av.rs:145-146, 238-239), so pointing them at
   # a no-op suppresses the A/V layer with no Rust change. Note this also means av.rs's rollback path
@@ -759,8 +863,13 @@ wireless_up() {
   # latch AV_LAYER_UP instantly, the stall disappears, and the head-unit app remains the only
   # reachable AirPlay endpoint. Suppressing them properly needs an explicit AV_DISABLED gate in
   # av.rs, which is a Rust change.
-  AV_SUPPRESS=''
-  echo "[sup] host PRESENT + wireless enabled -> CLEAN bring-up of wireless stack (detached, pairing=$mode, wifi_ap=$ap, av_suppress=no)"
+  echo "[sup] host PRESENT + wireless enabled -> CLEAN bring-up of wireless stack (detached, pairing=$mode, wifi_ap=$ap)"
+  wireless_launch "$mode" "$(pairing_interactive)" "$ap" "$_wl_reaped"
+}
+
+# The wireless stack itself, detached. $1 pairing mode, $2 interactive (0|1), $3 raise the access point
+# (0|1), $4 carplayd was just told to go and has to be seen gone (0|1).
+wireless_launch() {
   # Detached session; BT radio -> CarLink advertiser, with the WiFi AP brought up in parallel
   # (it is only needed at WIFI_HANDOFF, ~2.5 s after the phone connects). Each redirected (not piped).
   # NO inner pgrep guard: the wrapper `sh -c` argv itself contains "/usr/sbin/btd", so an
@@ -769,8 +878,7 @@ wireless_up() {
   # BT_PAIRING_MODE is inherited through setsid -> sh -c -> the exec'd btd.
   # BOX_WIFI_AP is read by the inner shell at runtime (the body is single-quoted on purpose, so the
   # decision travels as an env var rather than by interpolating into the wrapper's argv).
-  # shellcheck disable=SC2086  # AV_SUPPRESS is a deliberate word-split of VAR=VAL assignments
-  env $AV_SUPPRESS BT_PAIRING_MODE="$mode" BT_SSP_INTERACTIVE="$(pairing_interactive)" BOX_WIFI_AP="$ap" OCBM_WL_REAPED="$_wl_reaped" setsid sh -c '
+  env BT_PAIRING_MODE="$1" BT_SSP_INTERACTIVE="$2" BOX_WIFI_AP="$3" OCBM_WL_REAPED="$4" setsid sh -c '
     # Radio bring-up goes through the chipset-neutral seam. It resolves this unit'"'"'s own
     # bring-up mapping at runtime, so the supervisor never names a chip, a module or an attach
     # helper. Exit codes: 0 converged / 1 failed / 2 already up / 3 unsupported on this variant.
@@ -852,6 +960,7 @@ wireless_down() {
   # $1 = why, for the log only. Default keeps the historical host-presence wording; the wired-takeover
   # caller passes its own so the log never claims the app went away when it did not.
   _wd_why="${1:-host GONE (or wireless disabled)}"
+  ahead=done; rm -f "$AHEAD_ON"
   # COMPLETE wireless-stack teardown, tied to app presence: the advertiser (btd) AND its
   # setsid-detached A/V children (carplayd). pkill-ing ONLY the parent orphans the children,
   # and the next app-connect bring-up then collides with those orphans ("Address in use" on the
@@ -1069,6 +1178,7 @@ while :; do
       last_p="$p"
       ;;
   esac
+  [ "$p" = 1 ] || ahead_tick
 
   case "$p" in
     1)
@@ -1316,5 +1426,6 @@ while :; do
     sleep 0.1; _sl=$((_sl + 1))
     _fp=""; read -r _fp 2>/dev/null <"$FLAG"
     case "$_fp" in 0|1) [ "$_fp" != "$p" ] && break ;; esac
+    [ "$ahead" = idle ] && [ -e "$BT_READY" ] && break
   done
 done

@@ -90,21 +90,23 @@ own log line counted; the closed ones are listed at the end of this section with
   update that carries it, every start should still show `AP up: …` in the box log and the phone should
   join; nothing else changes. A boot whose `[radio_hal] already converged (AP running on …)` comes with
   no `hostapd starting on` line before it is this fault, which the port should have ended. Not benched: the adapter was not plugged in.
-- **The adapter stalls in its restart after an update from the app (2026-12-01 and 2026-12-13).** Both
-  times the app installed adapter firmware with a session live, the adapter began its reboot and then
-  hung: still on USB, not answering, for 75 s (2026-12-01) and 126 s (2026-12-13, ended by the owner's
-  power cycle); the trial then came up and was confirmed. On 2026-12-13 the last adapter line was
-  `cut: /proc/uptime: No such file or directory` 2 s after `restarting into its trial` (the shutdown's
-  `umount -a -r` done), and the app's heartbeat writes failed from about 25 s later, so the hang is most
-  likely in the kernel's reboot, after the processes were killed. The bench update of 2026-11-14
-  rebooted cleanly; it predates the boot preload (2026-11-26), and its record does not say whether a
-  phone was on the adapter's Wi-Fi. Suspected, not checked: BusyBox's
-  `watchdog` stops the hardware watchdog when init sends it SIGTERM, so the kernel keeps it fed and a hung
-  reboot is never reset. Plan (owner, 2026-12-13: "Yes please", when the adapter and phone are on the
-  server): reproduce `reboot` with a wireless session live and the console attached, keep the watchdog
-  armed through the reboot (a SIGKILL to the feeder before `reboot`) so a hang resets within 60 s, and fix
-  what hangs. `fw_apply.sh` is installed by hand, so this goes on by bench install, not by Play. Until
-  then: update the adapter when parked.
+- **Connecting ahead of the app (T25 step 2b, built and benched 2026-12-26).** To see in the car once the app
+  and its adapter firmware are both in (the choice reaches the adapter at one start and shows at the next):
+  - an `[ahead] v1 …` line beside `[timeline] v1` at every start where Allow came later than about 15 s after
+    power-on, with `held=` in ms; `first_frame` in that timeline about 7 s, against a median 10.5 s, and the
+    session still up minutes later (the versions that dropped it did so within about a minute);
+  - `the adapter is already connecting the phone (connect ahead)` in the app's lines, and the picture without
+    `auto-restart` or a `recovery rung` before it;
+  - after a stop with nobody in the car, `no app within 180s of power-on`, and nothing odd on the iPhone;
+  - on an evening or weekend when T35's first phone has changed since the last drive: `the phone called ahead is
+    not first any more -> connecting again`, then the right phone;
+  - whether the iPhone at home notices: near the car, it may change to the adapter's Wi-Fi for up to 3 minutes
+    when the car wakes.
+- **The adapter's restart (fixed 2026-12-26; `docs/ops/01_RECOVERY.md`, "The watchdog also does the
+  restarts").** It hung after the app's updates of 2026-12-01 and 2026-12-13, and on the bench at every restart
+  until the watchdog did it: now 12 s, an update with CarPlay running included. On the car's adapter since then
+  (bench-installed 2026-12-26, firmware 1a96cf900dff), so its next update from the app should be back within
+  about 15 s of `restarting into its trial`. Updating while driving is still a drive without CarPlay for that long.
 - **A morning start after the car woke dark (2026-12-12).** On 2026-12-11 the car powered the adapter
   at 04:16 with the screens off, the wait for USB permission gave up in the dark, and at 05:42 the car
   woke with the black hidden cluster screen in front; CarPlay came only when the driver left it, 52 s

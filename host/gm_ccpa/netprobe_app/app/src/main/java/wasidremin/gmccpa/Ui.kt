@@ -537,6 +537,13 @@ class LauncherUi(private val act: Activity) {
         page.addView(phonesCard)
         // The pages are rebuilt when the settings width settles; keep what was last shown.
         fillPhones(shownPhones, shownPhonesNote, shownCanChoose, shownCanSchedule)
+        val ahead = wasidremin.gmccpa.ocbm.ConnectAhead
+        page.addView(EqCard(act).addRow(EqRow(
+            act, "Connect as the car starts",
+            "The adapter calls your iPhone as soon as the car powers it, so CarPlay opens sooner after you tap Allow. " +
+                "With no one in the car it lets the phone go after three minutes. Takes effect at the next start.",
+            trailing = EqToggle(act, ahead.enabled(act)) { on -> ahead.setEnabled(act, on) },
+        )))
         page.addView(eqSectionLabel(act, "Voice"))
         val role = wasidremin.gmccpa.voice.AssistantRole
         voiceRow = EqRow(

@@ -59,7 +59,7 @@ Adapter firmware installs it (T20); before that, or for the boot path, a bench i
 | T21 The car's name in Apple Maps | Built and on the adapter 2026-11-13 (the name goes in `DisplayName` too); not yet seen in Maps |
 | T22 CarPlay's status bar on the driver's side | Built and on the adapter; all three choices seen working on the bench 2026-11-14 (Driver is the left edge, as Auto). Ships in the next app build |
 | T24 Lyrics with no connection | Built 2026-11-14: a package of timed lyrics (year-end top 100s since 1980, the owner's listening history, their Spotify library once signed in) built weekly on the home server and downloaded on Wi-Fi only. Not yet on the car |
-| T25 Faster connect | **The owner's first annoyance, and the focus from 2026-11-25.** Measured on the car: a good start is about 18 s from the adapter's power-on to the picture (5 s to its USB device, 2–4 s the Allow tap, 10–11 s the adapter's own part; 12.3 s median). Step 2a (approved 2026-11-25): the radios at power-on and the supervisor's quicker look benched 2026-11-26 (paging 1.6 s after the app arrives, was 4.4 s), bench-installed on the car's adapter, not yet in the car; enigy's 2.7.1 page changes weighed against the car's logs and not ported, its firmware-loader fix ported 2026-11-30 (not yet benched); next 2b, the phone connected during the tap |
+| T25 Faster connect | **The owner's first annoyance, and the focus from 2026-11-25.** Measured on the car: a good start is about 18 s from the adapter's power-on to the picture (5 s to its USB device, 2–4 s the Allow tap, 10–11 s the adapter's own part; 12.3 s median). Step 2a (approved 2026-11-25): the radios at power-on and the supervisor's quicker look benched 2026-11-26 (paging 1.6 s after the app arrives, was 4.4 s), bench-installed on the car's adapter, not yet in the car; enigy's 2.7.1 page changes weighed against the car's logs and not ported, its firmware-loader fix ported 2026-11-30; seen in the car (first frame 10.5 s after the app arrives, median). Step 2b, the phone called while the car waits for the tap: **built and benched 2026-12-26, the picture 6.8 s after the app arrives**; not yet in the car |
 | T34 Video from the iPhone while parked | BUILT 2026-11-21, both halves (ported from enigy); benched in parts, not yet on the car |
 | T35 Which iPhone first, by schedule | **Built 2026-11-22**, Play 268 (firmware ee0e29addd5c). The weekday-morning side works on the car (2026-11-23: the owner's phone first, page to ACL 0.6 to 0.8 s; a missed phone costs 3.2 s, not 5.1); the evening switch not yet seen |
 
@@ -1279,6 +1279,33 @@ next:** connecting the phone in that time would leave an estimated 4 s after the
 only a second or two. It needs a limit for a car that wakes with nobody in it: on 2026-12-20 the phone
 already joined the parked car at two stops as the owner walked away (`04_OPEN_ITEMS.md`). Waits for the adapter and the phone on the
 server and the owner's go-ahead (away from it, 2026-12-23).
+
+**Step 2b, built 2026-12-26** (owner: "The adapter is installed on the server. Let's move forward with faster
+connect"). At power-on the adapter calls the phone by itself and holds it on Bluetooth, authenticated, at its
+Wi-Fi request; when the app arrives the handshake runs once more over that link and CarPlay follows. How it
+works, why the handshake runs again and why it waits 180 s: `docs/carplay/02_SESSION_LIFECYCLE.md`, "Connecting
+ahead of the app". The app decides and can turn it off (CarPlay ▸ Phones ▸ Connect as the car starts). Pieces:
+`session_supervisor.sh` (`ahead_tick`, `ahead_take_over`, `ahead_keep`), btd (`bt_driver.rs` `wifi_step`,
+`reconnect.rs` `Arrival` and `reopen`), ocbmd (`MGMT_INFO`, the order check), the app (`ConnectAhead.kt`,
+`OcbmProbe.kt`).
+- *Result, bench:* 6.8 s from the host's subscribe to the first frame, against 8.9 s for a phone that answers its
+  first call at once and the car's median of 10.5 s. **Less than the "about 4 s" estimated on 2026-12-23:** the
+  versions that took 2.8 to 4.3 s lost the phone within about a minute of CarPlay, and only sessions kept
+  longer than that showed it.
+- *Verified, unit and script tests:* the supervisor's rules (`tools/tests/connect_ahead_test.sh`), the Wi-Fi
+  answer's (`wifi_step`), the order check, the arrival, the channel reopened, the timeline's second line, the
+  config line.
+- *Verified, bench adapter and the owner's iPhone, restarts by command:* `ocbm-host` as the host, held 45 s and
+  the session kept over 190 s; at the limit the radios down and the phone let go; a host after the limit connected
+  the old way. The real app on the emulator, held 59 s and the session kept over 2 minutes; with another
+  passphrase than the phone's (a reinstalled app) it took the app's own restart and about 70 s.
+- *Not yet:* the car, a real power cut, the second phone, the order check on a live phone.
+- *Left:* a phone already on the access point when the app comes could start CarPlay beside the second
+  handshake instead of after it, worth up to 3 s. Two signatures then share the chip, and the phone would have
+  to keep the network; not tried.
+
+The restart that hung after the app's updates went in the same session: `docs/ops/01_RECOVERY.md`, "The
+watchdog also does the restarts".
 
 **enigy/ocbm 2.7.0 (2026-11-22, not ported).** Both radios loaded together and earlier in the boot, the
 radio description kept across boots: 13.8 to 16.9 s from power-on to picture on enigy's bench against
