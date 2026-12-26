@@ -182,7 +182,7 @@ pub fn with_origin(marks: &str, origin: Option<u64>) -> String {
 
 /// The `[ahead] v1 ...` line for a connect the adapter began before the host app was there, or None for
 /// any other. Uptimes in ms, where [`line`] can only print `-` for what came before its origin; `held` is
-/// how long the phone, asking for the Wi-Fi, waited for the host (`-`: the host came first).
+/// how long the phone was kept on the line for the host (`-`: the host came first).
 pub fn ahead_line(marks: &str, own: &[(&str, u64)]) -> Option<String> {
     let value = |key: &str| own.iter().find(|(k, _)| *k == key).map(|&(_, v)| v).or_else(|| find(marks, STAMP, key));
     let host = value(ORIGIN_KEY)?;
@@ -192,17 +192,16 @@ pub fn ahead_line(marks: &str, own: &[(&str, u64)]) -> Option<String> {
         ("radios", "sup_radios"),
         ("page", "page_start"),
         ("acl", "acl"),
-        ("ident", "ident"),
-        ("asked", "wifi_req"),
-        ("ap", "ap_up"),
         ("host", ORIGIN_KEY),
+        ("ap", "ap_up"),
+        ("ident", "ident"),
         ("handoff", "wifi_rsp"),
         ("joined", "svc_seen"),
         ("frame", "first_frame"),
     ] {
         push(&mut out, name, value(key));
     }
-    push(&mut out, "held", value("wifi_req").and_then(|at| host.checked_sub(at)));
+    push(&mut out, "held", value("acl").and_then(|at| host.checked_sub(at)));
     Some(out)
 }
 
@@ -256,22 +255,21 @@ mod tests {
         );
     }
 
-    /// The bench's shape (2026-12-26): the phone called and identified before the host, the handshake again and the
-    /// rest after it.
+    /// The bench's shape (2026-12-26): the phone called before the host, everything else after it.
     #[test]
     fn a_connect_begun_before_the_host_prints_its_first_part_in_uptimes() {
-        let marks = "t btd_start 9300\nt sup_radios 9100\nt page_start 9600\nt acl 10900\nt ident 13200\nt wifi_req 13205\nt ap_up 13000\nt wifi_rsp 20200\n";
+        let marks = "t btd_start 9300\nt sup_radios 9100\nt page_start 9600\nt acl 10900\nt ap_up 18700\nt ident 20190\nt wifi_rsp 20200\n";
         let own = [("svc_seen", 21100), ("first_frame", 24100)];
         assert_eq!(ahead_line(marks, &own), None, "no host yet: nothing to be ahead of");
         let marks = with_origin(marks, Some(17300));
         assert_eq!(
             ahead_line(&marks, &own).unwrap(),
-            "[ahead] v1 radios=9100 page=9600 acl=10900 ident=13200 asked=13205 ap=13000 host=17300 handoff=20200 joined=21100 frame=24100 held=4095"
+            "[ahead] v1 radios=9100 page=9600 acl=10900 host=17300 ap=18700 ident=20190 handoff=20200 joined=21100 frame=24100 held=6400"
         );
         let l = line(&marks, &own);
-        assert_eq!((get(&l, "ident"), get(&l, "wifi_rsp"), get(&l, "first_frame")), ("-", "2900", "6800"), "{l}");
+        assert_eq!((get(&l, "acl"), get(&l, "wifi_rsp"), get(&l, "first_frame")), ("-", "2900", "6800"), "{l}");
         // The host came while the phone was still being called: it waited for nothing.
-        let late = with_origin("t sup_radios 9100\nt wifi_req 13205\n", Some(12000));
+        let late = with_origin("t sup_radios 9100\nt acl 13205\n", Some(12000));
         assert!(ahead_line(&late, &own).unwrap().ends_with(" held=-"));
         // The ordinary connect: the radios after the host, and the record's own origin stands.
         let usual = with_origin("t host 9000\nt sup_radios 9300\n", Some(1));

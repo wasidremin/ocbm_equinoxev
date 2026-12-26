@@ -215,6 +215,12 @@ fn run_active_session(
         }
         match rfcomm_accept(RFCOMM_CHANNEL, &t) {
             Ok(Some(sock)) => {
+                // The phone called us, and nobody is there to show CarPlay to (T25 step 2b): its search for the
+                // Wi-Fi would run out on it (`reconnect::hold_for_host`). btd calls it once the host is there.
+                if box_common::flags::host_away() {
+                    log("RFCOMM client connected with no host app -- not now");
+                    continue;
+                }
                 log("RFCOMM client connected -- starting iAP2 handshake");
                 timeline_marks::stamp("rfcomm");
                 // Claim the single-session slot ATOMICALLY (compare_exchange, not a plain store) so the

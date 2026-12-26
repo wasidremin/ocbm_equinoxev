@@ -291,10 +291,10 @@ class MainActivity : Activity() {
         )
         // BTP_WIFI_HANDOFF in particular is the only trustworthy "a CarPlay connect is coming" signal
         // we get; before the supervisor existed this method logged it and nothing acted on it. The
-        // replay flag rides beside the callback (see OcbmProbe.btPhaseIsHistory) and says whether the
-        // box is reporting progress or just re-reading its latched mirror to a fresh subscriber — the
-        // supervisor must not start a deadline on the latter.
-        val replay = ocbmProbe?.btPhaseIsHistory ?: false
+        // replay flag rides on the client rather than on the callback (see OcbmClient.lastBtPhaseReplay)
+        // and says whether the box is reporting progress or just re-reading its latched mirror to a
+        // fresh subscriber — the supervisor must not start a deadline on the latter.
+        val replay = ocbmProbe?.client?.lastBtPhaseReplay ?: false
         if (phase == Ocbm.BTP_WIFI_HANDOFF && !replay) {
             wasidremin.gmccpa.ocbm.StartupClock.note("wifi-handoff", box = true)
         }

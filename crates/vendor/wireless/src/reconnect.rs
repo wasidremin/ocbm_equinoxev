@@ -322,6 +322,14 @@ fn attempt(
         log("the bonded peer exposes no iAP2 service — nothing to connect to");
         return Attempt::Failed;
     };
+    if box_common::flags::host_away() {
+        ctrl.set_session_peer(Some(peer)); // who is on the line, for `status`; not a session yet
+        let go_on = hold_for_host(peer, shutdown, session_active, ctrl);
+        ctrl.set_session_peer(None);
+        if !go_on {
+            return Attempt::Failed;
+        }
+    }
     let sock = match crate::rfcomm_connect(peer, channel, CONNECT_TIMEOUT_SECS) {
         Ok(s) => s,
         Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
@@ -353,35 +361,54 @@ fn attempt(
         log("session already active — standing down (dropping outbound connect)");
         return Attempt::Failed;
     };
-    let mut sock = sock;
-    while bt_driver::run(sock, name, shutdown) == bt_driver::Ended::AskAgain {
-        // The same phone, on the channel it gave and over the link it is on: no page, no SDP. The slot stays
-        // claimed meanwhile, and nobody else is called for it.
-        sock = match reopen(|| crate::rfcomm_connect(peer, channel, CONNECT_TIMEOUT_SECS)) {
-            Ok(s) => s,
-            Err(e) => {
-                log(&format!("RFCOMM connect to channel {channel} failed: {e}"));
-                return failure(&e);
-            }
-        };
-        log("RFCOMM open again -- iAP2 from the start");
-    }
+    bt_driver::run(sock, name, shutdown);
     log("reconnect session ended");
     Attempt::Ran
 }
 
-/// Open a channel that was closed a moment ago: the kernel answers `EBUSY` while the old one is still on its
-/// way down, so that is waited out, up to 2 s.
-fn reopen<T>(mut open: impl FnMut() -> std::io::Result<T>) -> std::io::Result<T> {
-    let start = Instant::now();
-    loop {
-        match open() {
-            Err(e) if e.raw_os_error() == Some(libc::EBUSY) && start.elapsed() < Duration::from_secs(2) => {
-                thread::sleep(Duration::from_millis(50));
-            }
-            r => return r,
+/// Keep a phone on the line until the host app is there (T25 step 2b): true to go on and open CarPlay's own
+/// channel to it, false when it has gone, or somebody else wants btd.
+///
+/// On the Bluetooth link alone, held by an SDP channel that asks nothing. iAP2 is not opened: the moment it
+/// is, the iPhone sets itself "in-car" and looks for this car's Wi-Fi for 30 s, once (its own log, 2026-12-26).
+/// Held one step further, at its Wi-Fi request, a phone whose app came inside those 30 s had them run out on
+/// it, and did not join. The line alone it keeps for as long as the bench tried, 139 s.
+fn hold_for_host(peer: [u8; 6], shutdown: &AtomicBool, session_active: &AtomicBool, ctrl: &Control) -> bool {
+    let mut line: Option<std::fs::File> = None;
+    let mut since = Instant::now();
+    let go_on = loop {
+        if shutdown.load(Ordering::Relaxed) || session_active.load(Ordering::Relaxed) || ctrl.has_request() {
+            break false;
         }
+        if !box_common::flags::host_away() {
+            break true;
+        }
+        if line.as_ref().is_some_and(sdp_client::closed) {
+            let kept = since.elapsed();
+            log(&format!("the phone closed the line after {} s", kept.as_secs()));
+            line = None;
+            if kept < Duration::from_secs(1) {
+                thread::sleep(Duration::from_secs(1)); // it does not want one: ask no more than once a second
+            }
+        }
+        if line.is_none() {
+            match sdp_client::open(peer, CONNECT_TIMEOUT_SECS) {
+                Ok(l) => {
+                    log("no host app yet -- keeping the phone on the line");
+                    (line, since) = (Some(l), Instant::now());
+                }
+                Err(e) => {
+                    log(&format!("the phone is gone: {e}"));
+                    break false;
+                }
+            }
+        }
+        thread::sleep(Duration::from_millis(100));
+    };
+    if go_on {
+        log(&format!("the host app is here -- the phone is on the line, for {} s now", since.elapsed().as_secs()));
     }
+    go_on
 }
 
 /// The reconnect loop. Spawns nothing. Whenever no session is live, re-reads the bond list and tries
@@ -570,7 +597,7 @@ pub fn run(
 #[cfg(test)]
 mod tests {
     use super::{
-        failure, pause_after, reopen, sleep_or, walk, Arrival, Attempt, ResetStreak, Walk, EAGER_PAUSE_SECS, FIRST_RETRY_SECS,
+        failure, pause_after, sleep_or, walk, Arrival, Attempt, ResetStreak, Walk, EAGER_PAUSE_SECS, FIRST_RETRY_SECS,
     };
     use std::sync::atomic::AtomicBool;
     use std::time::{Duration, Instant};
@@ -645,16 +672,6 @@ mod tests {
         assert_eq!([true, true, false, false, true, false].map(|away| ahead.look(away)), [false, false, true, false, false, false]);
         let mut usual = Arrival { ahead: false };
         assert!(![false, true, false].map(|away| usual.look(away)).contains(&true));
-    }
-
-    #[test]
-    fn a_channel_still_closing_is_waited_out_and_any_other_failure_is_not() {
-        let mut tries = 0;
-        let busy = || std::io::Error::from_raw_os_error(libc::EBUSY);
-        assert_eq!(reopen(|| { tries += 1; if tries < 3 { Err(busy()) } else { Ok(7) } }).unwrap(), 7);
-        tries = 0;
-        let gone = reopen(|| -> std::io::Result<()> { tries += 1; Err(std::io::ErrorKind::ConnectionReset.into()) });
-        assert_eq!((gone.unwrap_err().kind(), tries), (std::io::ErrorKind::ConnectionReset, 1));
     }
 
     #[test]

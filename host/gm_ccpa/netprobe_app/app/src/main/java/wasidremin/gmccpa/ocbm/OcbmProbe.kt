@@ -118,15 +118,6 @@ class OcbmProbe(context: Context) {
     var onSessionEvent: ((Byte) -> Unit)? = null
     var onPairingCode: ((String) -> Unit)? = null
     var onBtPhase: ((Byte) -> Unit)? = null
-
-    /**
-     * The first Bluetooth phase after this link's subscribe tells of a connect going on now, not of an
-     * earlier one: the adapter began it ahead of the app ([ConnectAhead.running]).
-     */
-    @Volatile private var firstPhaseIsNews = false
-
-    /** Whether the phase being handed to [onBtPhase] is the adapter's latched last word, said again to a new subscriber. */
-    var btPhaseIsHistory = false; private set
     /** `CT_BOX_HEALTH` — the box's readiness bitmask, pushed on change (not polled). */
     var onBoxHealth: ((Int) -> Unit)? = null
     /** See [OcbmClient.onSubscribeEdge]. Re-attached with the other observers on every new client. */
@@ -1077,11 +1068,7 @@ class OcbmProbe(context: Context) {
         // returns: the BT/iAP2 handshake the box reports over CT_BT_PHASE runs *during* runAll, so
         // a caller wiring them afterwards would miss every phase up to WIFI_HANDOFF — precisely the
         // window the events exist to explain.
-        c.onBtPhase = { p ->
-            btPhaseIsHistory = c.lastBtPhaseReplay && !firstPhaseIsNews
-            firstPhaseIsNews = false
-            onBtPhase?.invoke(p)
-        }
+        c.onBtPhase = { p -> onBtPhase?.invoke(p) }
         c.onBoxHealth = { f ->
             if ((f and Ocbm.BH_WLAN_AP) != 0) noteWifiProof()
             onBoxHealth?.invoke(f)
@@ -1120,8 +1107,7 @@ class OcbmProbe(context: Context) {
         val startInfo = runCatching { c.mgmtGetInfo() }.getOrNull()
         // T25 step 2b: the adapter has been calling the phone since power-on.
         val ahead = ConnectAhead.running(startInfo.orEmpty())
-        firstPhaseIsNews = ahead
-        if (ahead) log.i("the adapter is already connecting the phone (connect ahead)")
+        if (ahead) log.i("the adapter is calling the phone already, or has it on the line (connect ahead)")
         wasidremin.gmccpa.logging.SessionSummary.current()?.let { sess -> startInfo?.let { sess.onMgmtInfoStart(it) } }
         // T15: when the adapter presents its USB network this start, whether the app reaches it there.
         startInfo?.let { UsbNet.probe(it) }
@@ -1279,10 +1265,10 @@ class OcbmProbe(context: Context) {
         sink("   Leave this running; heartbeats hold the session at 1 Hz.")
         // After the write. The box needs ~20 s before the phone's MFi-SAP, and mfiProven is
         // only read once this function returns (onBoxLinked). A failure still reports false.
-        // Not when the adapter is connecting ahead: the phone's own request for a signature comes within a
-        // second of the subscribe then, and would wait out this one's 1.65 s on the chip.
+        // Not when the adapter has called the phone ahead: the phone's own request for a signature comes within
+        // a second of the subscribe then, and would wait out this one's 1.65 s on the chip.
         if (c.hasMfi && !ahead) r = proveMfiSign(c, r, cert, certMs, afterSubscribe = c.subscribed)
-        else if (ahead) mfiLog.i("sign: not tried — the phone is connecting already and needs the chip")
+        else if (ahead) mfiLog.i("sign: not tried — the phone is on the line already and needs the chip")
         return r
     }
 

@@ -90,11 +90,15 @@ own log line counted; the closed ones are listed at the end of this section with
   update that carries it, every start should still show `AP up: …` in the box log and the phone should
   join; nothing else changes. A boot whose `[radio_hal] already converged (AP running on …)` comes with
   no `hostapd starting on` line before it is this fault, which the port should have ended. Not benched: the adapter was not plugged in.
-- **Connecting ahead of the app (T25 step 2b, built 2026-12-26, off by default).** On the bench the owner's iPhone
-  left some CarPlay sessions 3 to 62 s in by its own deauth, one of them an ordinary connect
-  (`docs/carplay/02_SESSION_LIFECYCLE.md`, "Connecting ahead of the app"). Next: the phone on this server's USB,
-  lying still beside the adapter, its log read for why it leaves Wi-Fi (`wifid`, `carkitd`, `bluetoothd` terms
-  only), with and without the connect ahead, several sessions of three minutes each. Then the car.
+- **Connecting ahead of the app (T25 step 2b, built and benched 2026-12-26).** To see in the car once the app
+  and its adapter firmware are both in (the choice reaches the adapter at one start and shows at the next):
+  - an `[ahead] v1 …` line beside `[timeline] v1` at every start where Allow came later than about 13 s after
+    power-on, with `held=` in ms; `first_frame` in that timeline about 7 s, against a median 10.5 s;
+  - the session still up minutes later, with no `AP-STA-DISCONNECTED` within the first two;
+  - `the phone closed the line after … s`: how long an iPhone keeps it in the car (139 s on the bench);
+  - after a stop with nobody in the car, `no app within 180s of power-on`, and nothing odd on the iPhone;
+  - on an evening or weekend when T35's first phone has changed since the last drive: `the phone called ahead is
+    not first any more -> connecting again`, then the right phone.
 - **The phone called more often (2026-12-26).** In the car: after a missed call, `querying SDP` about every 6 s
   instead of after 10, 20 and 40 s; `acl` minus `page_start` in the timeline over 9 s in fewer than 12 of 69.
 - **The adapter's restart (fixed 2026-12-26; `docs/ops/01_RECOVERY.md`, "The watchdog also does the

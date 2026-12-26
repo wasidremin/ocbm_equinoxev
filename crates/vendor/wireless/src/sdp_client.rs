@@ -59,6 +59,19 @@ fn hex(b: &[u8]) -> String {
     b.iter().map(|x| format!("{x:02x}")).collect::<Vec<_>>().join("")
 }
 
+/// A channel to `peer` that asks for nothing: while it is open neither side drops the Bluetooth link for
+/// being idle (`reconnect::hold_for_host`).
+pub fn open(peer: [u8; 6], timeout_secs: i64) -> std::io::Result<std::fs::File> {
+    connect_sdp(peer, timeout_secs)
+}
+
+/// Whether the other side, or the link, has closed `line`. Does not wait.
+pub fn closed(line: &std::fs::File) -> bool {
+    let mut fd = libc::pollfd { fd: std::os::fd::AsRawFd::as_raw_fd(line), events: 0, revents: 0 };
+    // SAFETY: one pollfd of our own; a zero timeout returns at once.
+    unsafe { libc::poll(&mut fd, 1, 0) > 0 && fd.revents & (libc::POLLHUP | libc::POLLERR | libc::POLLNVAL) != 0 }
+}
+
 /// L2CAP-connect to `peer`'s SDP PSM (implicitly pages the phone in BlueZ). `timeout_secs` bounds both
 /// the connect and each subsequent read so a quiet phone can't wedge the reconnect thread.
 fn connect_sdp(peer: [u8; 6], timeout_secs: i64) -> std::io::Result<std::fs::File> {
@@ -292,6 +305,16 @@ pub fn query(peer: [u8; 6], timeout_secs: i64) -> std::io::Result<Services> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_line_reads_closed_only_once_the_other_end_is_gone() {
+        use std::os::fd::OwnedFd;
+        let (ours, theirs) = std::os::unix::net::UnixStream::pair().unwrap();
+        let ours = std::fs::File::from(OwnedFd::from(ours));
+        assert!(!closed(&ours));
+        drop(theirs);
+        assert!(closed(&ours));
+    }
 
     #[test]
     fn ssa_request_has_iap2_uuid_and_range() {

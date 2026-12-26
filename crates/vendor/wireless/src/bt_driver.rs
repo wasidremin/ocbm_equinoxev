@@ -134,8 +134,8 @@ const MAX_REASSEMBLY: usize = 8192;
 ///
 /// A thin wrapper over [`session`] purely so the phase mirror is un-latched on EVERY exit, including
 /// the three early returns that never enter the loop. See the `publish_bt_phase` call below.
-pub fn run(sock: File, name: &str, shutdown: &AtomicBool) -> Ended {
-    let ended = session(sock, name, shutdown);
+pub fn run(sock: File, name: &str, shutdown: &AtomicBool) {
+    session(sock, name, shutdown);
     // Un-latch the phase mirror (audit 3.3). `/tmp/bt_phase` is last-write-wins with no unlink, so
     // without this the deepest phase reached since boot stays readable forever and `ocbmd` re-emits
     // it to every fresh subscriber -- the host sees a phantom "phone detected" long after the phone
@@ -146,20 +146,9 @@ pub fn run(sock: File, name: &str, shutdown: &AtomicBool) -> Ended {
     // paths are exactly the ones that fire when a phone drops the RFCOMM link during bring-up, so
     // they are the last place the latch should survive.
     publish_bt_phase(ocbm_proto::BTP_IDLE);
-    ended
 }
 
-/// Why a session ended, for the one end the caller answers.
-#[derive(Debug, PartialEq, Eq, Clone, Copy)]
-pub enum Ended {
-    /// The phone left, the daemon is shutting down, or the handshake failed.
-    Over,
-    /// The host app arrived at a phone whose Wi-Fi request had gone stale ([`wifi_step`]): open the channel
-    /// to it again, over the Bluetooth link that is still up, and its handshake asks afresh.
-    AskAgain,
-}
-
-fn session(mut sock: File, name: &str, shutdown: &AtomicBool) -> Ended {
+fn session(mut sock: File, name: &str, shutdown: &AtomicBool) {
     let budget = Duration::from_secs(120); // pre-Identify handshake budget, matching the wired driver
     let start = Instant::now();
     // A stalled pre-Identify WRITE must honor the budget too, not just shutdown (audit B5): a peer that opens
@@ -179,12 +168,12 @@ fn session(mut sock: File, name: &str, shutdown: &AtomicBool) -> Ended {
     let mut link = Link::new();
     if !write_interruptible(&mut sock, &link::DETECT, &abort) {
         log("failed to write detect prelude (shutdown, budget, or I/O error) -- aborting session start");
-        return Ended::Over;
+        return;
     }
     let syn = link.build_syn(&link::SYN_PARAMS);
     if !write_interruptible(&mut sock, &syn, &abort) {
         log("failed to write initial SYN (shutdown, budget, or I/O error) -- aborting session start");
-        return Ended::Over;
+        return;
     }
 
     let mut st = State::Init;
@@ -210,22 +199,33 @@ fn session(mut sock: File, name: &str, shutdown: &AtomicBool) -> Ended {
     // Checked (like ssp_agent.rs's setsockopt): a silent failure here would quietly restore the
     // very unbounded-blocking-syscall behavior this project's write_interruptible incident
     // discipline exists to prevent, so treat it as fatal to the session.
+    let raw = std::os::fd::AsRawFd::as_raw_fd(&sock);
+    // zeroed()+assign, not a struct literal: under `musl32_time64` (riscv32) these
+    // types carry private padding and a literal does not compile.
+    let mut timeout: libc::timeval = unsafe { std::mem::zeroed() };
+    timeout.tv_sec = 1;
     for (opt, what) in [
         (libc::SO_RCVTIMEO, "SO_RCVTIMEO"),
         (libc::SO_SNDTIMEO, "SO_SNDTIMEO"),
     ] {
-        if let Err(e) = set_timeout(&sock, opt, IO_TIMEOUT) {
+        let ret = unsafe {
+            libc::setsockopt(
+                raw,
+                libc::SOL_SOCKET,
+                opt,
+                &timeout as *const libc::timeval as *const libc::c_void,
+                std::mem::size_of::<libc::timeval>() as libc::socklen_t,
+            )
+        };
+        if ret < 0 {
             log(&format!(
-                "setsockopt({what}) failed: {e} -- aborting session (timeouts keep shutdown/budget checks live)"
+                "setsockopt({what}) failed: {} -- aborting session (timeouts keep shutdown/budget checks live)",
+                std::io::Error::last_os_error()
             ));
-            return Ended::Over;
+            return;
         }
     }
 
-    // The phone's Wi-Fi request while its answer has to wait ([`wifi_step`]): when it came, and since when
-    // there is a host app for it.
-    let mut wifi_owed: Option<Instant> = None;
-    let mut host_since: Option<Instant> = None;
     loop {
         // Shutdown-only here (audit B5): the pre-Identify budget is the explicit check just below, and
         // folding it into this top-of-loop check would terminate a healthy post-Identify session at 120 s.
@@ -238,27 +238,6 @@ fn session(mut sock: File, name: &str, shutdown: &AtomicBool) -> Ended {
             log("handshake budget expired before Identify");
             break;
         }
-        if let Some(asked) = wifi_owed {
-            host_since = if box_common::flags::host_away() { None } else { host_since.or(Some(Instant::now())) };
-            match wifi_step(host_since.map(|t| t.elapsed()), access_point_up(), asked.elapsed()) {
-                WifiStep::Wait => {}
-                WifiStep::AskAgain => {
-                    log(&format!(
-                        "the host app is here -- the phone asked for the Wi-Fi {} s ago: once more from the start",
-                        asked.elapsed().as_secs()
-                    ));
-                    return Ended::AskAgain;
-                }
-                WifiStep::Answer => {
-                    wifi_owed = None;
-                    let _ = set_timeout(&sock, libc::SO_RCVTIMEO, IO_TIMEOUT);
-                    log("the host app and the access point are here -- answering the phone's Wi-Fi request");
-                    if answer_wifi_request(&mut link, &mut sock, &abort) {
-                        break;
-                    }
-                }
-            }
-        }
         match sock.read(&mut buf) {
             Ok(0) => {
                 log("peer closed the RFCOMM connection");
@@ -270,13 +249,8 @@ fn session(mut sock: File, name: &str, shutdown: &AtomicBool) -> Ended {
                 // complete frames and RETAINS the partial tail for the next read (the old code passed a
                 // fresh `&buf[..n]` each read, dropping any split frame + everything behind it).
                 acc.extend_from_slice(&buf[..n]);
-                let owed = wifi_owed.is_some();
-                if process(&mut acc, &mut link, &mut st, &mut sock, name, &abort, &identified_flag, &mut wifi_owed) {
+                if process(&mut acc, &mut link, &mut st, &mut sock, name, &abort, &identified_flag) {
                     break; // Abort
-                }
-                if wifi_owed.is_some() && !owed {
-                    // Look for them ten times a second rather than once.
-                    let _ = set_timeout(&sock, libc::SO_RCVTIMEO, Duration::from_millis(100));
                 }
             }
             Err(e) if e.kind() == ErrorKind::WouldBlock || e.kind() == ErrorKind::TimedOut => {
@@ -301,67 +275,6 @@ fn session(mut sock: File, name: &str, shutdown: &AtomicBool) -> Ended {
         }
     }
     log(&format!("exit state={st:?}"));
-    Ended::Over
-}
-
-/// `radio_hal.sh`'s word on the access point: `result=ok` once hostapd and its DHCP server serve.
-const WLAN_STATE: &str = "/tmp/.radio_wlan_state";
-/// How long a host app's phone waits for that word before it is told the network anyway, as it always
-/// was: a phone retries a join better than it waits for an answer that never comes.
-const AP_WAIT: Duration = Duration::from_secs(5);
-
-/// How old a phone's Wi-Fi request may be when the host app arrives. An older one gets a fresh handshake
-/// instead of its answer, 2.5 s over the Bluetooth link that is up, which the access point needs anyway to
-/// come up. Bench, 2026-12-26: a request 113 s old was answered, and the phone never joined, though it stayed
-/// on Bluetooth.
-const REQUEST_KEEPS: Duration = Duration::from_secs(5);
-
-/// What to do about a phone's unanswered Wi-Fi request ([`wifi_step`]).
-#[derive(Debug, PartialEq, Eq, Clone, Copy)]
-enum WifiStep {
-    Wait,
-    Answer,
-    AskAgain,
-}
-
-/// Pure: a request `asked` ago, with the host app here for `host_for` (None: not here). The phone is told the
-/// network only for a host app, onto an access point that is up, and in answer to a request it still stands
-/// by.
-fn wifi_step(host_for: Option<Duration>, ap_up: bool, asked: Duration) -> WifiStep {
-    match host_for {
-        None => WifiStep::Wait,
-        Some(t) if asked.saturating_sub(t) > REQUEST_KEEPS => WifiStep::AskAgain,
-        Some(t) if ap_up || t >= AP_WAIT => WifiStep::Answer,
-        Some(_) => WifiStep::Wait,
-    }
-}
-
-/// Whether the access point serves. A box told to raise none (`wifi_ap: false`) hands out another
-/// network's name, which is not its to wait for.
-fn access_point_up() -> bool {
-    std::env::var("BOX_WIFI_AP").is_ok_and(|v| v == "0")
-        || std::fs::read_to_string(WLAN_STATE).is_ok_and(|s| s.contains("result=ok"))
-}
-
-/// How long one read or write on the RFCOMM socket may block, so the loop's checks keep running.
-const IO_TIMEOUT: Duration = Duration::from_secs(1);
-
-fn set_timeout(sock: &File, opt: libc::c_int, t: Duration) -> std::io::Result<()> {
-    // zeroed()+assign, not a struct literal: under `musl32_time64` (riscv32) these
-    // types carry private padding and a literal does not compile.
-    let mut tv: libc::timeval = unsafe { std::mem::zeroed() };
-    tv.tv_sec = t.as_secs() as _;
-    tv.tv_usec = t.subsec_micros() as _;
-    let ret = unsafe {
-        libc::setsockopt(
-            std::os::fd::AsRawFd::as_raw_fd(sock),
-            libc::SOL_SOCKET,
-            opt,
-            &tv as *const libc::timeval as *const libc::c_void,
-            std::mem::size_of::<libc::timeval>() as libc::socklen_t,
-        )
-    };
-    if ret < 0 { Err(std::io::Error::last_os_error()) } else { Ok(()) }
 }
 
 /// Parse the iAP2 params of a control-session message payload (`[40 40][total u16 BE][msg_id u16 BE]
@@ -408,14 +321,13 @@ fn process(
     name: &str,
     abort: &dyn Fn() -> bool,
     identified: &AtomicBool,
-    wifi_owed: &mut Option<Instant>,
 ) -> bool {
     let mut off = 0;
     while off < acc.len() {
         match link::packet_len(&acc[off..]) {
             // A complete valid-SOP frame at `off` -- dispatch it and advance past it.
             Some(plen) => {
-                if process_one(&acc[off..off + plen], link, st, sock, name, abort, identified, wifi_owed) {
+                if process_one(&acc[off..off + plen], link, st, sock, name, abort, identified) {
                     acc.drain(..off + plen); // drop everything consumed incl. the aborting frame
                     return true; // Abort propagates immediately
                 }
@@ -459,50 +371,6 @@ fn process(
     false
 }
 
-/// Answer the phone's Wi-Fi request (0x5702) with the live access point (0x5703) and bring the receiver
-/// up. Returns `true` to abort the session.
-fn answer_wifi_request(link: &mut Link, sock: &mut File, abort: &dyn Fn() -> bool) -> bool {
-    // No readable AP config means we cannot answer truthfully. Say nothing: the phone retries
-    // 0x5702 on its own (three times per handoff, av.rs), which is the path that recovers if
-    // hostapd comes up late. Replying with an invented SSID would send the phone off Bluetooth
-    // to join a network that does not exist, AND publish the handoff phase, spawn the A/V layer
-    // and claim /tmp/carplay_transport for a session that can never arrive — suppressing the
-    // wired supervisor with it.
-    let Some(cfg) = crate::wifi_handoff::read_hostapd_ap_config() else {
-        log("RX 0x5702 RequestAccessoryWiFiConfig -- no AP config readable; not replying");
-        return false;
-    };
-    log(&format!(
-        "RX 0x5702 RequestAccessoryWiFiConfig -> replying 0x5703 (ssid={:?} ch={:?} sec={:?})",
-        cfg.ssid, cfg.channel, cfg.security_type
-    ));
-    publish_bt_phase(ocbm_proto::BTP_WIFI_HANDOFF);
-    let body = crate::wifi_handoff::build_accessory_wifi_configuration_information(&cfg);
-    let sent = write_interruptible(
-        sock,
-        &link.build_msg(
-            1,
-            spec::MSG_ACCESSORY_WI_FI_CONFIGURATION_INFORMATION,
-            &body,
-        ),
-        abort,
-    );
-    if sent && !abort() {
-        crate::timeline_marks::stamp("wifi_rsp");
-        // The iPhone now has the AP credentials and will associate to wlan0, then look for the
-        // AirPlay receiver via mDNS. Bring up that layer (carplayd RTSP :5000 + rx-connect
-        // advertise/browse/connect-out on wlan0) so it's discoverable the moment the phone joins.
-        // Idempotent — safe on repeated 0x5702 and on reconnect.
-        //
-        // Re-check `abort` between the reply write and the spawn (audit #3): if shutdown/preempt was
-        // signalled while we were writing 0x5703, spawning here would race the teardown and orphan
-        // carplayd. The main loop also joins this thread before teardown_av_layer(), so
-        // this guard is belt-and-suspenders against that ordering.
-        crate::av::ensure_av_layer();
-    }
-    !sent
-}
-
 /// Process exactly ONE link packet. Returns `true` to abort the session. Mirrors `driver.rs::process`.
 fn process_one(
     data: &[u8],
@@ -512,7 +380,6 @@ fn process_one(
     name: &str,
     abort: &dyn Fn() -> bool,
     identified: &AtomicBool,
-    wifi_owed: &mut Option<Instant>,
 ) -> bool {
     let Some(rx) = link.parse(data) else {
         return false;
@@ -541,21 +408,46 @@ fn process_one(
     // phone can join wlan0. Intercepted here (not in iap2-core::state) to keep the shared wired state
     // machine untouched. Sent on the control session (1), like identify.
     if msg_id == spec::MSG_REQUEST_ACCESSORY_WI_FI_CONFIGURATION_INFORMATION {
-        crate::timeline_marks::stamp("wifi_req");
-        // Ahead of the host app (T25 step 2b) this is where the phone waits: called, authenticated and
-        // identified, its sound and calls its own. The session loop takes it up once the host is there.
-        let away = box_common::flags::host_away();
-        if wifi_step((!away).then_some(Duration::ZERO), access_point_up(), Duration::ZERO) != WifiStep::Answer {
-            log(if away {
-                "RX 0x5702 RequestAccessoryWiFiConfig -- no host app yet; the answer waits for it"
-            } else {
-                "RX 0x5702 RequestAccessoryWiFiConfig -- the access point is not up yet; the answer waits for it"
-            });
-            *wifi_owed = Some(Instant::now());
+        // No readable AP config means we cannot answer truthfully. Say nothing: the phone retries
+        // 0x5702 on its own (three times per handoff, av.rs), which is the path that recovers if
+        // hostapd comes up late. Replying with an invented SSID would send the phone off Bluetooth
+        // to join a network that does not exist, AND publish the handoff phase, spawn the A/V layer
+        // and claim /tmp/carplay_transport for a session that can never arrive — suppressing the
+        // wired supervisor with it.
+        let Some(cfg) = crate::wifi_handoff::read_hostapd_ap_config() else {
+            log("RX 0x5702 RequestAccessoryWiFiConfig -- no AP config readable; not replying");
             return false;
+        };
+        crate::timeline_marks::stamp("wifi_req");
+        log(&format!(
+            "RX 0x5702 RequestAccessoryWiFiConfig -> replying 0x5703 (ssid={:?} ch={:?} sec={:?})",
+            cfg.ssid, cfg.channel, cfg.security_type
+        ));
+        publish_bt_phase(ocbm_proto::BTP_WIFI_HANDOFF);
+        let body = crate::wifi_handoff::build_accessory_wifi_configuration_information(&cfg);
+        let sent = write_interruptible(
+            sock,
+            &link.build_msg(
+                1,
+                spec::MSG_ACCESSORY_WI_FI_CONFIGURATION_INFORMATION,
+                &body,
+            ),
+            abort,
+        );
+        if sent && !abort() {
+            crate::timeline_marks::stamp("wifi_rsp");
+            // The iPhone now has the AP credentials and will associate to wlan0, then look for the
+            // AirPlay receiver via mDNS. Bring up that layer (carplayd RTSP :5000 + rx-connect
+            // advertise/browse/connect-out on wlan0) so it's discoverable the moment the phone joins.
+            // Idempotent — safe on repeated 0x5702 and on reconnect.
+            //
+            // Re-check `abort` between the reply write and the spawn (audit #3): if shutdown/preempt was
+            // signalled while we were writing 0x5703, spawning here would race the teardown and orphan
+            // carplayd. The main loop also joins this thread before teardown_av_layer(), so
+            // this guard is belt-and-suspenders against that ordering.
+            crate::av::ensure_av_layer();
         }
-        *wifi_owed = None;
-        return answer_wifi_request(link, sock, abort);
+        return !sent;
     }
 
     // The set of post-Identify messages we expect from the device (all `Source::Device` in Apple's
@@ -817,39 +709,18 @@ mod tests {
     /// retaining it wedges every later frame behind it until 8 KiB accumulate, which can eat the
     /// 120 s pre-Identify budget.
     #[test]
-    fn the_phone_is_told_the_wifi_only_for_a_host_and_onto_a_network_that_is_up() {
-        let s = Duration::from_secs;
-        assert_eq!(wifi_step(None, true, s(0)), WifiStep::Wait, "nobody to show CarPlay to");
-        assert_eq!(wifi_step(None, false, s(170)), WifiStep::Wait);
-        assert_eq!(wifi_step(Some(s(0)), true, s(0)), WifiStep::Answer, "the everyday connect: at once");
-        assert_eq!(wifi_step(Some(s(1)), false, s(2)), WifiStep::Wait, "the access point is on its way up");
-        assert_eq!(wifi_step(Some(AP_WAIT), false, s(6)), WifiStep::Answer, "but not for ever");
-    }
-
-    #[test]
-    fn a_request_gone_stale_before_the_host_came_is_asked_for_again_and_only_then() {
-        let s = Duration::from_secs;
-        assert_eq!(wifi_step(Some(s(0)), true, s(113)), WifiStep::AskAgain, "whatever the access point does");
-        assert_eq!(wifi_step(Some(s(0)), false, s(113)), WifiStep::AskAgain);
-        assert_eq!(wifi_step(Some(s(0)), true, s(4)), WifiStep::Answer, "the host came just after it");
-        // The wait for the access point does not age a request that came with the host there.
-        assert_eq!(wifi_step(Some(s(4)), false, s(4)), WifiStep::Wait);
-        assert_eq!(wifi_step(Some(s(9)), true, s(8)), WifiStep::Answer);
-    }
-
-    #[test]
     fn a_corrupt_length_frame_head_resyncs_instead_of_being_retained() {
         let (mut sock, _peer) = pair();
         let mut link = Link::new();
         let mut st = State::Init;
         let flag = AtomicBool::new(false);
         let mut acc: Vec<u8> = vec![link::SOP1, link::SOP2, 0x00, 0x05, 1, 2, 3, 4, 5];
-        assert!(!process(&mut acc, &mut link, &mut st, &mut sock, "test", &|| false, &flag, &mut None));
+        assert!(!process(&mut acc, &mut link, &mut st, &mut sock, "test", &|| false, &flag));
         assert!(acc.is_empty(), "corrupt head retained: {acc:02X?}");
 
         // A genuinely partial frame (declared length >= 9, bytes still arriving) is still retained.
         let mut acc: Vec<u8> = vec![link::SOP1, link::SOP2, 0x00, 0x20, 1, 2, 3, 4, 5];
-        assert!(!process(&mut acc, &mut link, &mut st, &mut sock, "test", &|| false, &flag, &mut None));
+        assert!(!process(&mut acc, &mut link, &mut st, &mut sock, "test", &|| false, &flag));
         assert_eq!(acc.len(), 9, "partial frame must be retained");
     }
 
