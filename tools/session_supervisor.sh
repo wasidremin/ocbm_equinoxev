@@ -686,9 +686,10 @@ apply_host_wifi_creds() {
 # --- Connecting ahead of the app (T25 step 2b, 2026-12-26) --------------------------------------------
 # The car powers this adapter at every start and the app says hello 8 to 50 s later, most of it the USB
 # permission tap (47 cold starts, 2026-11-27 to 12-24: a third within 10 s, 28 within 45 s). Until then
-# nothing was done. Now the phone is called as soon as the boot preload has Bluetooth ready, with the access
-# point coming up beside it, and waits at its Wi-Fi request: btd answers none without an app, and starts the
-# handshake over once the app is there (bt_driver.rs). The phone keeps its sound and its calls meanwhile.
+# nothing was done. Now the phone is called as soon as the boot preload has Bluetooth ready, and waits at its
+# Wi-Fi request: btd answers none without an app, and starts the handshake over once the app is there
+# (bt_driver.rs). The access point comes up only then. Until then the phone keeps its own Wi-Fi, its sound and
+# its calls.
 # The app decides (docs/carplay/04_CAPABILITIES_AND_CONFIG.md): its config's `connect_ahead: <seconds>` is
 # how long after power-on a phone may be held with no app, 0 or absent never. Kept on flash with what
 # btd must be started with, for the next start. Past the limit Bluetooth goes down again: a car also wakes
@@ -735,8 +736,9 @@ ahead_fits() {
     && wifi_ap_enabled
 }
 
-# Does /etc/hostapd.conf already hold the pushed passphrase and channel, and so the access point that was
-# started from it? The name is this box's own in any case (apply_host_wifi_creds).
+# Does /etc/hostapd.conf already hold the pushed passphrase and channel? The name is this box's own in any case
+# (apply_host_wifi_creds), and every start of the access point puts it there. Saves a flash write while a
+# phone waits.
 wifi_creds_current() {
   for _k in wifi_pass:wpa_passphrase wifi_channel:channel; do
     _want=$(cfg_value "${_k%:*}")
@@ -744,15 +746,13 @@ wifi_creds_current() {
   done
 }
 
-# The app is here: the connect begun ahead of it goes on. The access point is started again when the app has
-# another passphrase or channel for it; btd waits for it before it tells the phone.
+# The app is here: the connect begun ahead of it goes on, now with the access point. btd waits for it before it
+# tells the phone.
 ahead_take_over() {
   ahead=done
   echo "[sup] the app is here -> it takes over the connect begun ahead of it"
-  if ! wifi_creds_current; then
-    apply_host_wifi_creds
-    setsid sh -c 'sh /script/radio_hal.sh wifi_ap_off; sh /script/radio_hal.sh wifi_ap_on' </dev/null >"$WLAN_LOG" 2>&1 &
-  fi
+  wifi_creds_current || apply_host_wifi_creds
+  setsid sh /script/radio_hal.sh wifi_ap_on </dev/null >"$WLAN_LOG" 2>&1 &
   ahead_keep
 }
 
@@ -767,9 +767,10 @@ ahead_tick() {
       : > "$AHEAD_TRIED"; : > "$AHEAD_ON"
       ahead=on; ahead_at=$(now)
       echo "[sup] no app yet -> calling the phone ahead of it, until ${_limit}s after power-on"
-      # As the last session left them: /etc/hostapd.conf still holds the app's passphrase and channel, and
-      # there is no config to apply them from.
-      wireless_launch "$(ahead_field pairing)" "$(ahead_field interactive)" 1 0
+      # Bluetooth only. With the access point up as well, a phone that knew it from earlier drives joined it
+      # by itself within seconds, found no CarPlay, and at times left it again while it waited (bench,
+      # 2026-12-26).
+      wireless_launch "$(ahead_field pairing)" "$(ahead_field interactive)" later 0
       ;;
     on)
       [ "$(now)" -lt "$(ahead_field limit)" ] || wireless_down "no app within $(ahead_field limit)s of power-on"
@@ -867,8 +868,9 @@ wireless_up() {
   wireless_launch "$mode" "$(pairing_interactive)" "$ap" "$_wl_reaped"
 }
 
-# The wireless stack itself, detached. $1 pairing mode, $2 interactive (0|1), $3 raise the access point
-# (0|1), $4 carplayd was just told to go and has to be seen gone (0|1).
+# The wireless stack itself, detached. $1 pairing mode, $2 interactive (0|1), $3 the access point: 1 raise it,
+# 0 this box has none, later ahead_take_over raises it; $4 carplayd was just told to go and has to be seen
+# gone (0|1).
 wireless_launch() {
   # Detached session; BT radio -> CarLink advertiser, with the WiFi AP brought up in parallel
   # (it is only needed at WIFI_HANDOFF, ~2.5 s after the phone connects). Each redirected (not piped).
@@ -897,6 +899,8 @@ wireless_launch() {
     case "$_tl_up" in *.*) echo "t sup_radios ${_tl_up%.*}${_tl_up#*.}0" 2>/dev/null >>/tmp/startup_marks ;; esac
     if [ "$BOX_WIFI_AP" = "0" ]; then
       echo "[sup] wifi_ap:false -> box SoftAP SUPPRESSED (BT-only bridge role; the head-unit app owns Wi-Fi)" >/tmp/wlan.log
+    elif [ "$BOX_WIFI_AP" = later ]; then
+      echo "[sup] the access point waits for the app" >/tmp/wlan.log
     else
       sh /script/radio_hal.sh wifi_ap_on >/tmp/wlan.log 2>&1 &
     fi

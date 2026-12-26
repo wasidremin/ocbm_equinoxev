@@ -70,7 +70,7 @@ class StartupContract(unittest.TestCase):
         self.assertNotIn("INITIAL_SETTLE", source)
         # The 10 s floor between rounds stays; the one exception is a single 2 s retry after a first
         # round that failed outright (a phone that answered the page and reset the link).
-        self.assertIn("let wait = if quick { FIRST_RETRY_SECS } else { backoff };\n        if !sleep_or(wait, shutdown,", source)
+        self.assertIn("let wait = pause_after(&out, quick, eager_since.elapsed() < EAGER_FOR, backoff);\n        if !sleep_or(wait, shutdown,", source)
         self.assertIn("let quick = first_round && !ran && !rejected;", source)
         self.assertIn("const FIRST_RETRY_SECS: u64 = 2;", source)
 

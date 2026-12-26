@@ -49,7 +49,7 @@ echo "limit=60 pairing=numeric interactive=1" > "$AHEAD_FILE"
 boot; UP=8; ahead_tick
 ok "it waits for the preload's Bluetooth" "$(calls)$ahead" "idle"
 UP=9; : > "$BT_READY"; ahead_tick >/dev/null
-ok "then starts, once, as the app last asked" "$(calls)|$ahead" "launch numeric 1 1 0|on"
+ok "then starts, once, as the app last asked" "$(calls)|$ahead" "launch numeric 1 later 0|on"
 ok "and says so to ocbmd" "$([ -e "$AHEAD_ON" ] && echo yes)" "yes"
 UP=59; ahead_tick
 ok "inside the limit it holds" "$(calls | wc -l | tr -d ' ')$ahead" "1on"
@@ -74,12 +74,12 @@ app true just_works "secret pass" "connect_ahead: 0"; ahead_fits; ok "turning it
 app true just_works "another" "connect_ahead: 60"; ahead_fits; ok "another passphrase: the phone has not heard one yet" "$?" 0
 app true numeric "secret pass" "connect_ahead: 60"; ahead_fits; ok "another pairing mode: begun again" "$?" 1
 
-# Taking over: the access point is left alone, unless the app has other settings for it.
+# Taking over: the access point now, its settings rewritten only when they differ.
 apply_host_wifi_creds() { echo creds >> "$CALLS"; }
 setsid() { echo "$*" >> "$CALLS"; }
 for pass in "secret pass" "another"; do
   boot; ahead=on; app true just_works "$pass" "connect_ahead: 60"; ahead_take_over >/dev/null; wait
-  want=""; [ "$pass" = another ] && want="creds sh -c sh /script/radio_hal.sh wifi_ap_off; sh /script/radio_hal.sh wifi_ap_on"
+  want="sh /script/radio_hal.sh wifi_ap_on"; [ "$pass" = another ] && want="creds $want"
   ok "taken over with '$pass'" "$(calls | tr '\n' ' ' | sed 's/ $//')|$ahead" "$want|done"
 done
 

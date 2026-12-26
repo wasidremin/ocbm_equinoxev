@@ -35,21 +35,20 @@ for the bench record and the other signer implementations' exposure.
 ## Connecting ahead of the app (2026-12-26, T25 step 2b)
 
 The car powers the adapter at every start; the app says hello 8 to 50 s later, once the driver has allowed the
-USB device. In between the adapter now calls the phone:
+USB device. In between the adapter can call the phone. **Off by default: not proven to keep the phone** (below).
 
 1. **Power-on.** The boot preload has Bluetooth ready at about 9 s. With `/etc/ocbm/connect_ahead` there
    (04_CAPABILITIES_AND_CONFIG.md) and no app yet, the supervisor starts the usual wireless stack
-   (`ahead_tick`): btd pages the phones in their order, the access point comes up beside it.
+   without its access point (`ahead_tick`): btd pages the phones in their order.
 2. **The phone waits on Bluetooth.** iAP2 runs as always up to the phone's `0x5702`, "what is your Wi-Fi?".
    With `/tmp/host_present` at 0 btd leaves that unanswered, so no receiver is started and CarPlay does not
-   begin: the phone's sound and calls are its own. A phone that knows the access point from earlier drives
-   joins it now by itself.
-3. **The app subscribes.** btd sees the flag within 0.1 s. A request older than 5 s is not answered: btd closes
+   begin: the phone's Wi-Fi, sound and calls are its own.
+3. **The app subscribes.** The supervisor's `wireless_up` finds btd running, leaves it, and starts the access
+   point (`ahead_take_over`), or starts everything over when the app has another pairing mode (`ahead_fits`).
+   btd sees the flag within 0.1 s. A request older than 5 s is not answered: btd closes
    the RFCOMM channel and opens it again over the Bluetooth link that is up, and the phone runs the whole
-   handshake afresh (2.5 s, the first signature with it) and asks again. That is answered, and from there the
-   connect is the everyday one, under the config just pushed. The supervisor's `wireless_up` finds btd running
-   and leaves it (`ahead_take_over`); the access point is started again when the app has another passphrase or
-   channel for it, and everything when it has another pairing mode (`ahead_fits`).
+   handshake afresh (2.5 s, the first signature with it) and asks again. That is answered once the access point
+   serves (`wifi_step`), and from there the connect is the everyday one, under the config just pushed.
 4. **Nobody comes.** At the limit (180 s after power-on, from the app) the stack goes down. Once per boot.
 
 `MGMT_INFO` says `"ahead":true` during 1 and 2. The app then takes the first Bluetooth phase as news, not as
@@ -61,23 +60,26 @@ then sends an order whose first phone is another one than the phone on the line,
 restart and the right phone is called afresh, about 4 s later than without any of this
 (`ahead_called_the_wrong_phone`). A first phone that did not answer changes nothing.
 
-**Why the handshake runs again.** The owner's iPhone on the bench, at home, its signal logged at -35 to -55 dBm
-throughout, each session kept for minutes:
+**What the bench showed (2026-12-26, the owner's iPhone, at home, sessions of two to three minutes).** The first
+frame after the host's subscribe, and what became of the session:
 
-| What the app's arrival did | First frame after it | Then |
+| At the app's arrival | First frame | The phone afterwards |
 |---|---|---|
-| Answered the waiting request (76 s old); the phone had joined by itself | 4.3 s | The phone sent a deauth 62 s later, in the middle of CarPlay |
-| Answered it (113 s old), access point raised only now | never | The phone stayed on Bluetooth and did not join in 2 minutes |
-| New handshake, access point raised only now | 8.3 s | Held to the end, over 190 s |
-| **New handshake, access point already up** | **6.8 s** | **Held to the end, over 190 s** |
-| *No connect ahead, the phone answering its first call at once* | *8.9 s* | *Held to the end, over 190 s* |
+| Waiting request answered (76 s old), access point up all along | 4.3 s | left 62 s after the arrival |
+| Waiting request answered (113 s old), access point raised then | never | stayed on Bluetooth, did not join |
+| New handshake, access point up all along | 6.8, 7.0, 7.6 s | stayed, stayed, left 3 s after the frame |
+| The same, the receiver started beforehand, so the dial came 0.14 s after the `0x5703` instead of about 0.9 s | 6.5 s | left within 20 s |
+| New handshake, access point raised then (what is built) | 8.3, 9.4 s | stayed, left 17 s after the frame |
+| Nothing: the phone answered only after the app had come | 8.9 s after a first call answered at once, else later | stayed five times, left once, about 35 s after the frame |
 
-Shorter sessions (14 s) after an answered request looked fine at 2.8 to 3.4 s, which is how the fault was nearly
-missed: only a session kept for more than a minute shows it. What the new handshake changes on the phone's side
-is inferred, not seen: a network it joined by itself is any network without internet, and one named in a
-CarPlay handshake it keeps. Under the real app on the emulator, 8.3 s to the frame's leaving the adapter and
-held for over 2 minutes. The car's median without this is 10.5 s, its slow starts (a phone late to answer,
-12 to 29 s) are what this shortens most.
+"Left" is the phone's own act where the adapter's kernel log was read (`HostMlme Deauth Receive from` the
+phone), with Bluetooth gone some ten seconds later by timeout. **It also happened on an ordinary connect, so the
+cause is not known** and none of the versions is cleared or condemned by one run. Two warnings for whoever goes
+on: sessions of under a minute show none of this, and `hcitool rssi` can repeat a phone's last value until the
+link times out, so it does not prove the phone near. Next: the iPhone's own log over USB during such a session.
+
+In the car the phone also joins the access point by itself about 1 s after Bluetooth connects, before the
+`0x5703`, and stays: joining early is not in itself the fault.
 
 **Why 180 s.** A phone that has just been let go often answers no page for one to four minutes (bench,
 2026-12-26; `../wireless/01_BT_AND_RADIO.md`), so a short limit would make the starts just after it slower than
@@ -126,7 +128,7 @@ stamped, stamped before the origin (another host's), or no origin at all. Durati
 **A connect begun before the app** (above) has most of its events before the origin, so they read `-`, and a
 second line follows with those in uptime ms (`box_common::timeline::ahead_line`; not enigy's):
 
-    [ahead] v1 radios=9230 page=10717 acl=12201 ident=14563 asked=14565 ap=12940 host=60373 handoff=63253 joined=64185 frame=67219 held=45808
+    [ahead] v1 radios=9300 page=10378 acl=11817 ident=14304 asked=14304 ap=61650 host=60262 handoff=63390 joined=65909 frame=68557 held=45958
 
 (The bench's, 2026-12-26.) `asked` is the first `0x5702`, `host` the origin, `held` the time between them (`-`:
 the host came first), `handoff` the `0x5703`. The first of each stamp stands, so the second handshake shows only

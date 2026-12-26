@@ -311,10 +311,9 @@ const WLAN_STATE: &str = "/tmp/.radio_wlan_state";
 const AP_WAIT: Duration = Duration::from_secs(5);
 
 /// How old a phone's Wi-Fi request may be when the host app arrives. An older one gets a fresh handshake
-/// instead of its answer, 2.5 s over the Bluetooth link that is up. Bench, 2026-12-26, the owner's iPhone at
-/// home: a request 113 s old was answered and the phone never joined. One 76 s old: the phone, which knew the
-/// access point, had joined it by itself; CarPlay came up, and 62 s later the phone left for the home Wi-Fi in
-/// the middle of it. The same with a fresh handshake held for as long as the bench ran (over 190 s).
+/// instead of its answer, 2.5 s over the Bluetooth link that is up, which the access point needs anyway to
+/// come up. Bench, 2026-12-26: a request 113 s old was answered, and the phone never joined, though it stayed
+/// on Bluetooth.
 const REQUEST_KEEPS: Duration = Duration::from_secs(5);
 
 /// What to do about a phone's unanswered Wi-Fi request ([`wifi_step`]).

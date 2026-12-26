@@ -20,8 +20,9 @@ object ConnectAhead {
      */
     const val LIMIT_S = 180
 
+    /** Off until the phone is seen to stay: it left some of the bench's sessions within about a minute (2026-12-26). */
     fun enabled(ctx: Context): Boolean =
-        ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).getBoolean(KEY, true)
+        ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).getBoolean(KEY, false)
 
     fun setEnabled(ctx: Context, on: Boolean) =
         ctx.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putBoolean(KEY, on).apply()

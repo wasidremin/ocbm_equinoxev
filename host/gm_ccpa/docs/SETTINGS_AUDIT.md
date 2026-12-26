@@ -449,8 +449,8 @@ stays (serves Capture Current).
 
 ## 2026-12-26 deltas (connecting ahead of the app; T25 step 2b)
 
-- **Connect as the car starts** (CarPlay ▸ Phones, on by default; owner, 2026-12-26: "Let's move forward
-  with faster connect"): `carplay_screen/connect_ahead`. On, every subscribe to an adapter whose
+- **Connect as the car starts** (CarPlay ▸ Phones, off by default until the phone is seen to stay
+  connected; owner, 2026-12-26: "Let's move forward with faster connect"): `carplay_screen/connect_ahead`. On, every subscribe to an adapter whose
   `MGMT_INFO` says `"connect_ahead":true` carries `connect_ahead: 180`, and the adapter calls the phone by
   itself at the next power-on, for at most that many seconds with no app; off, it carries 0 and the adapter
   forgets. So a change shows at the start after the next connect. An older adapter is sent nothing. New
