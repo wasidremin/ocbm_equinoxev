@@ -42,14 +42,14 @@ the USB device 0.4 to 0.5 s later than before (5.5 s; detection shares the one c
 With the host at 9.1 s, as in the car: radios started +0.6 s, paging +1.6 s (was +4.4 s), access point
 up +3.5 s (was +5.2 s).
 
-**What follows it with no app there (2026-12-26, T25 step 2b).** The supervisor starts btd and the access
-point as soon as the preload has Bluetooth ready, and the phone waits at its Wi-Fi request for the app
+**What can follow it with no app there (2026-12-26, T25 step 2b, off by default).** The supervisor starts btd
+as soon as the preload has Bluetooth ready, and the phone waits at its Wi-Fi request for the app
 (`../carplay/02_SESSION_LIFECYCLE.md`, "Connecting ahead of the app").
 
 **A phone that has just been let go often does not answer (bench, 2026-12-26).** After the end of a CarPlay
 session the owner's iPhone, close by, several times answered no page for between 70 s and four and a half
 minutes (`hcitool name` every few seconds, and btd's own pages, `status=0x04`); other times it answered the
-first call 50 to 95 s after. Once it answers it takes 0.8 to 4.7 s: it scans every 1.28 s or slower, so a 3.2 s page
+first call 50 to 95 s after. Whether it was then in range throughout was not controlled. Once it answers it takes 0.8 to 4.7 s: it scans every 1.28 s or slower, so a 3.2 s page
 can miss a phone that is there. With an app connected or without, the access point up or not, so nothing the
 adapter does; why is not known. A restart within a few minutes of a drive is slow for this reason.
 
@@ -871,7 +871,8 @@ If a present phone ever times out at 3.2 s, raise it. Built with the phone sched
 enigy/ocbm's bench (3 of 8 reconnects after a power cut):
 
 - `FIRST_RETRY_SECS` (2 s): one quick retry after a first round that failed outright, once per daemon
-  start. Every later round keeps the 10 s floor and the doubling.
+  start. Every later round keeps the 10 s floor and the doubling, except, since 2026-12-26, one nobody
+  answered: 3 s for the first five minutes (`EAGER_PAUSE_SECS`, `EAGER_FOR`).
 - `RESET_RETRY_SECS` (2 s): a phone that answers the page and then resets the link
   (`ConnectionReset` from the SDP query or the RFCOMM connect, `Attempt::Reset`) is paged once more
   before the walk goes on to the next bonded phone (`walk`). A Connect request or a live session during

@@ -37,6 +37,14 @@ const BACKOFF_MAX_SECS: u64 = 60;
 /// car shows the same shape (2026-11-07 10:16: the phone reset the SDP query, the box waited 10 s).
 /// Once per daemon start, so it cannot spin: every later round still gets the floor and the doubling.
 const FIRST_RETRY_SECS: u64 = 2;
+/// The pause after a round nobody answered, for the first [`EAGER_FOR`]: with the 3.2 s page a phone is called
+/// about every 6 s, and the adapter listens for one that calls it half of the time. In the car (69 connects,
+/// 2026-11-27 to 12-24) the phone took 9 to 54 s to answer in 12, and after two missed calls the next used to
+/// come 10 s later, then 20, then 40.
+const EAGER_PAUSE_SECS: u64 = 3;
+/// How long that lasts, from the start, the host's arrival or the end of a session: an iPhone just out of
+/// CarPlay often answers no page for one to four and a half minutes (bench, 2026-12-26).
+const EAGER_FOR: Duration = Duration::from_secs(5 * 60);
 /// The pause before the one more try a phone gets when it answers the page and then resets the link
 /// ([`Attempt::Reset`]), before the next phone in the call order is paged. enigy/ocbm's bench (2 Nov):
 /// 32 s after a power cut the first-called iPhone accepted the page and reset it 4 s later, and the
@@ -145,6 +153,22 @@ fn failure(e: &std::io::Error) -> Attempt {
 struct Walk {
     ran: bool,
     rejected: bool,
+    /// A phone answered and reset the link, on its second try too.
+    reset: bool,
+}
+
+/// Pure: how many seconds to wait after a round. Eager only when nobody answered: a phone that answers and
+/// resets the link is there and is no sooner ready for being called again (bench, 2026-11-26), and
+/// [`ResetStreak`]'s three rounds are to take the 45 s that tell a phone that forgot the pairing from one
+/// that is busy.
+fn pause_after(out: &Walk, quick: bool, eager: bool, backoff: u64) -> u64 {
+    if quick {
+        FIRST_RETRY_SECS
+    } else if eager && !out.ran && !out.rejected && !out.reset {
+        EAGER_PAUSE_SECS
+    } else {
+        backoff
+    }
 }
 
 /// Rounds in a row in which a phone answered the page and reset the link, for [`ocbm_proto::BTP_BOND_LOST`].
@@ -268,7 +292,8 @@ fn walk(
         outcome(peer, result);
         match result {
             Attempt::Ran => out.ran = true,
-            Attempt::Failed | Attempt::Reset => {}
+            Attempt::Failed => {}
+            Attempt::Reset => out.reset = true,
             Attempt::PairRejected => {
                 out.rejected = true;
                 break; // do not page the next phone into the same rejection storm
@@ -393,6 +418,7 @@ pub fn run(
     if arrival.ahead {
         log("started ahead of the host app");
     }
+    let mut eager_since = Instant::now();
     while !shutdown.load(Ordering::Relaxed) {
         // A session on either path since the last look, including one the phone started and ended inside a
         // backoff sleep, where `session_active` below never sees it: that phone knows the adapter.
@@ -410,6 +436,7 @@ pub fn run(
                 break;
             }
             backoff = BACKOFF_START_SECS; // a live session means the phone is here; retry promptly after it
+            eager_since = Instant::now();
             continue;
         }
         // Re-read the bond list every round (audit Fix #22): a phone paired via the accept path AFTER
@@ -471,7 +498,7 @@ pub fn run(
             _ => bonds.clone(),
         };
 
-        let Walk { ran, rejected } = walk(
+        let out = walk(
             &targets,
             || shutdown.load(Ordering::Relaxed) || session_active.load(Ordering::Relaxed),
             |peer| {
@@ -498,25 +525,26 @@ pub fn run(
                 }
             },
         );
-        if rejected {
+        if out.rejected {
             backoff = BACKOFF_MAX_SECS; // the phone said no; more paging only rotates codes
-        } else if ran {
+        } else if out.ran {
             backoff = BACKOFF_START_SECS; // reset toward prompt retry after a real attempt…
+            eager_since = Instant::now();
         }
-        // …but ALWAYS sleep at least the current backoff (≥ BACKOFF_START_SECS) before the next attempt
+        // …but after one ALWAYS sleep at least the current backoff (≥ BACKOFF_START_SECS)
         // (audit B5). `attempt()` returns true when the bt_driver was merely INVOKED, not when it reached a
         // real milestone, so a bonded phone that is RFCOMM-connectable but never completes iAP2 (accepts the
         // DLC then drops, or fails auth fast) makes each attempt return in well under a second. Without this
         // floor the old `continue` spun the loop back-to-back — pinning the single i.MX6UL core and paging
         // the phone continuously. A genuine session that just ended still retries within BACKOFF_START_SECS.
-        // The single exception is FIRST_RETRY_SECS, once, after a first round that failed outright.
-        let quick = first_round && !ran && !rejected;
+        // The exceptions are rounds nobody answered: FIRST_RETRY_SECS, once, and EAGER_PAUSE_SECS.
+        let quick = first_round && !out.ran && !out.rejected;
         first_round = false;
         if quick {
             log(&format!("first page round failed -- one quick retry in {FIRST_RETRY_SECS}s"));
         }
         let mut came = false;
-        let wait = if quick { FIRST_RETRY_SECS } else { backoff };
+        let wait = pause_after(&out, quick, eager_since.elapsed() < EAGER_FOR, backoff);
         if !sleep_or(wait, shutdown, || {
             came |= arrival.ahead && arrival.look(box_common::flags::host_away());
             came || ctrl.has_request()
@@ -526,12 +554,13 @@ pub fn run(
         if came {
             log("the host app is here -- calling again now");
             backoff = BACKOFF_START_SECS;
+            eager_since = Instant::now();
             continue;
         }
-        if rejected {
+        if out.rejected {
             // The hold-off is over: drop the flag so the next attempt is judged on its own.
             let _ = std::fs::remove_file(bt_common::rfcomm_uspace::PAIR_REJECTED_FLAG);
-        } else if !ran && !quick {
+        } else if !out.ran && wait == backoff {
             backoff = (backoff * 2).min(BACKOFF_MAX_SECS);
         }
     }
@@ -540,7 +569,9 @@ pub fn run(
 
 #[cfg(test)]
 mod tests {
-    use super::{failure, reopen, sleep_or, walk, Arrival, Attempt, ResetStreak, Walk};
+    use super::{
+        failure, pause_after, reopen, sleep_or, walk, Arrival, Attempt, ResetStreak, Walk, EAGER_PAUSE_SECS, FIRST_RETRY_SECS,
+    };
     use std::sync::atomic::AtomicBool;
     use std::time::{Duration, Instant};
 
@@ -587,6 +618,25 @@ mod tests {
         assert_eq!(paged, vec![SCOTT, SCOTT, YODA], "only once: then the next phone");
         assert_eq!(outcomes, vec![(SCOTT, Attempt::Reset), (YODA, Attempt::Ran)]);
         assert!(walked.ran);
+    }
+
+    #[test]
+    fn only_a_round_nobody_answered_is_followed_by_an_eager_one() {
+        let nobody = Walk::default();
+        assert_eq!(pause_after(&nobody, true, true, 10), FIRST_RETRY_SECS);
+        assert_eq!(pause_after(&nobody, false, true, 10), EAGER_PAUSE_SECS);
+        assert_eq!(pause_after(&nobody, false, false, 40), 40, "the backoff once the eager minutes are over");
+        for out in [
+            Walk { reset: true, ..Default::default() },
+            Walk { ran: true, ..Default::default() },
+            Walk { rejected: true, ..Default::default() },
+        ] {
+            assert_eq!(pause_after(&out, false, true, 10), 10, "{out:?}");
+        }
+        let (_, _, walked) = walk_with(&[(&SCOTT, Attempt::Reset), (&SCOTT, Attempt::Reset)]);
+        assert!(walked.reset && !walked.ran, "a phone that resets twice marks the round");
+        let (_, _, walked) = walk_with(&[(&SCOTT, Attempt::Reset), (&SCOTT, Attempt::Failed)]);
+        assert!(!walked.reset, "gone on the second try: nobody there");
     }
 
     #[test]
