@@ -31,6 +31,7 @@ FILES=(
   "$REPO/tools/projection_up.sh|/script/projection_up.sh|755"
   "$REPO/tools/phone_reset.sh|/script/phone_reset.sh|755"
   "$REPO/tools/run_supervisor.sh|/script/run_supervisor.sh|755"
+  "$REPO/ccpa/rootfs/script/after_shutdown.sh|/script/after_shutdown.sh|755"
 )
 
 # build_aab.sh exports the app's own FDK_AAC_PREFIX (the Android x86_64 libfdk-aac) and

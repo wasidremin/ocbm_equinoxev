@@ -123,6 +123,27 @@ left USB 55 s later and was booting again 6 s after; a normal reboot and a host 
 before, no stray reset in the next 2 minutes. `/script/watchdog_off` turns it off at the next boot.
 Boot path: bench-installed, never written by an app update.
 
+#### The watchdog also does the restarts (2026-12-26)
+
+The kernel's own restart no longer resets this SoC. After the app's firmware updates of 2026-12-01 and
+2026-12-13 the car's adapter stopped answering instead of restarting; on the bench it did so every time,
+with a phone on it or idle, and came back by itself 127 to 139 s later: the 128 s the watchdog driver
+allows once the kernel's shutdown has reached it. `sysrq b`, which skips the drivers' shutdown, was no
+better (65 s: the 60 s of the feeder that had stopped). So the fault is the reset itself, not a driver,
+a phone or the radios (shutting those down first changed nothing). Why is not known: the bench's reboots of
+2026-11-26 were clean, one of them with the watchdog already running.
+
+`after_shutdown.sh` (inittab's `::shutdown:`, so every restart: `reboot`, `MGMT_REBOOT`, `fw_apply.sh`, the
+supervisor's last rung) now kills the watchdog's feeder, starts another with a 5 s limit that nobody feeds,
+unmounts, and waits for the reset. *Before* the unmount: `umount -a -r` takes `/proc` away, `pkill` then
+finds no feeder, the device is busy, and the restart falls back to the kernel's (two of three hung so in
+the first build). With no watchdog it falls through to the kernel's restart, as before. *Bench:* 5 of 5
+idle restarts back on USB 12 s after the command, and every restart of that day's connect tests since. An
+app update carries the file (`stage_adapter_fw.sh`), and the update that brings it already restarts by it:
+`fw_apply.sh apply` from the firmware of 2026-12-13 (94932efc74bf) with CarPlay running on the owner's iPhone,
+the case that hung in the car, was back on USB 6.7 s after leaving it, and confirmed.
+A kernel panic (`kernel.panic=10`) ends the same way as `sysrq b`: about a minute, by the watchdog.
+
 **Do not read SoC registers with `devmem` on the adapter.** Reading the watchdog's and the reset
 controller's status registers (to learn the last reset's cause) froze it on 2026-11-26. The reset cause is
 not known at boot; a watchdog reset looks like any other start.
