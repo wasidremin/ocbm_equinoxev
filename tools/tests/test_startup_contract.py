@@ -68,10 +68,10 @@ class StartupContract(unittest.TestCase):
         body = source.split("pub fn run(", 1)[1].split("let mut backoff", 1)[0]
         self.assertNotIn("sleep(", body)
         self.assertNotIn("INITIAL_SETTLE", source)
-        # The 10 s floor between rounds stays; the one exception is a single 2 s retry after a first
-        # round that failed outright (a phone that answered the page and reset the link).
+        # The 10 s floor between rounds stays; the exceptions are a single 2 s retry after a first round that
+        # failed outright, and rounds nobody answered in the first minutes (reconnect.rs, pause_after's test).
         self.assertIn("let wait = pause_after(&out, quick, eager_since.elapsed() < EAGER_FOR, backoff);\n        if !sleep_or(wait, shutdown,", source)
-        self.assertIn("let quick = first_round && !ran && !rejected;", source)
+        self.assertIn("let quick = first_round && !out.ran && !out.rejected;", source)
         self.assertIn("const FIRST_RETRY_SECS: u64 = 2;", source)
 
     def test_idle_watchdog_keeps_five_minute_prehello_threshold(self):
