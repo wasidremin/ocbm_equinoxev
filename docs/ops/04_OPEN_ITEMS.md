@@ -57,7 +57,7 @@ canonical control, box-autonomous page-on-boot) are **not** open items and are n
 ### GM app and the car (Equinox EV), re-checked 2026-11-26
 
 Car-side items. The owning document holds the detail; this list only says what is open. Play
-high-water mark: versionCode 284 (`4.0+auto-corner`, 2026-12-23; `host/gm_ccpa/docs/14_LESSONS_LEARNED.md` §6).
+high-water mark: versionCode 285 (`4.0+call-ahead`, 2026-12-26; `host/gm_ccpa/docs/14_LESSONS_LEARNED.md` §6).
 Re-checked 2026-11-26 against the car's uploads through 2026-11-26 00:49 UTC (app 269): each item's
 own log line counted; the closed ones are listed at the end of this section with that evidence.
 
@@ -90,8 +90,8 @@ own log line counted; the closed ones are listed at the end of this section with
   update that carries it, every start should still show `AP up: …` in the box log and the phone should
   join; nothing else changes. A boot whose `[radio_hal] already converged (AP running on …)` comes with
   no `hostapd starting on` line before it is this fault, which the port should have ended. Not benched: the adapter was not plugged in.
-- **Connecting ahead of the app (T25 step 2b, built and benched 2026-12-26).** To see in the car once the app
-  and its adapter firmware are both in (the choice reaches the adapter at one start and shows at the next):
+- **Connecting ahead of the app (T25 step 2b, built and benched 2026-12-26, Play 285, adapter firmware
+  0ee1d1e5e197, on the car's adapter from the bench).** To see in the car once the app is in (the choice reaches the adapter at one start and shows at the next):
   - an `[ahead] v1 …` line beside `[timeline] v1` at every start where Allow came later than about 13 s after
     power-on, with `held=` in ms; `first_frame` in that timeline about 7 s, against a median 10.5 s;
   - the session still up minutes later, with no `AP-STA-DISCONNECTED` within the first two;
@@ -99,7 +99,7 @@ own log line counted; the closed ones are listed at the end of this section with
   - after a stop with nobody in the car, `no app within 180s of power-on`, and nothing odd on the iPhone;
   - on an evening or weekend when T35's first phone has changed since the last drive: `the phone called ahead is
     not first any more -> connecting again`, then the right phone.
-- **The phone called more often (2026-12-26).** In the car: after a missed call, `querying SDP` about every 6 s
+- **The phone called more often (2026-12-26, Play 285).** In the car: after a missed call, `querying SDP` about every 6 s
   instead of after 10, 20 and 40 s; `acl` minus `page_start` in the timeline over 9 s in fewer than 12 of 69.
 - **The adapter's restart (fixed 2026-12-26; `docs/ops/01_RECOVERY.md`, "The watchdog also does the
   restarts").** It hung after the app's updates of 2026-12-01 and 2026-12-13, and on the bench at every restart
